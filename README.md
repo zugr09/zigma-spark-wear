@@ -25,6 +25,8 @@
 
 A minimalist **Wear OS** client for controlling robot vacuums running **Zigma Spark Free** firmware (Redmond RV-R670S and compatible models), designed specifically for round OLED smartwatches like **OnePlus Watch 4**.
 
+<img width="338" height="344" alt="image" src="https://github.com/user-attachments/assets/5805161d-625a-4fd7-af91-6d6f6a131bc7" />
+
 ### ✨ Features
 * **True OLED Black (`#000000`):** Minimal battery drain and high contrast on round smartwatch displays.
 * **Robot-Shaped UI:**
@@ -51,6 +53,8 @@ Distributed under the [MIT License](LICENSE).
 ## Русский
 
 Клиент управления роботом-пылесосом на прошивке **Zigma Spark Free** (Redmond RV-R670S и совместимые модели) для умных часов на базе **Wear OS** (OnePlus Watch 4 и другие).
+
+<img width="338" height="344" alt="image" src="https://github.com/user-attachments/assets/5805161d-625a-4fd7-af91-6d6f6a131bc7" />
 
 ### ✨ Особенности
 * **Настоящая OLED-тема (`#000000`):** минимальный расход батареи и высокая контрастность на круглом экране часов.
