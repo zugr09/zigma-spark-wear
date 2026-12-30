@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Zigma Spark Free — Эталонный макет OnePlus Watch 4</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  body {
+    background-color: #0b0e11;
+    color: #ffffff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 20px;
+    gap: 24px;
+  }
+  .watch-container {
+    width: 100%;
+    max-width: 708px;
+    background: #090d10;
+    border-radius: 20px;
+    border: 1px solid #1e272e;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+  }
+  svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .btn-interactive {
+    cursor: pointer;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+    transform-origin: center;
+  }
+  .btn-interactive:hover {
+    opacity: 0.92;
+  }
+  .btn-interactive:active {
+    opacity: 0.78;
+  }
+  .controls-panel {
+    width: 100%;
+    max-width: 708px;
+    background: #ffffff;
+    color: #111827;
+    border-radius: 16px;
+    padding: 20px 24px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    align-items: end;
+  }
+  @media (max-width: 560px) {
+    .controls-panel {
+      grid-template-columns: 1fr;
+    }
+  }
+  .control-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .control-label {
+    font-size: 14px;
+    font-weight: 500;
+    color: #374151;
+  }
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  input[type="range"] {
+    flex: 1;
+    accent-color: #2563eb;
+    cursor: pointer;
+  }
+  .battery-val {
+    font-size: 14px;
+    font-weight: 600;
+    min-width: 44px;
+    text-align: right;
+  }
+  select {
+    width: 100%;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid #d1d5db;
+    font-size: 14px;
+    color: #111827;
+    background-color: #ffffff;
+    cursor: pointer;
+    outline: none;
+  }
+  select:focus {
+    border-color: #2563eb;
+  }
+</style>
+</head>
+<body>
+
+<div class="watch-container">
+  <svg viewBox="0 0 708 398" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <radialGradient id="bezelRimGrad" cx="50%" cy="50%" r="50%">
+        <stop offset="85%" stop-color="#141a1f" />
+        <stop offset="96%" stop-color="#26313a" />
+        <stop offset="100%" stop-color="#0d1216" />
+      </radialGradient>
+
+      <radialGradient id="dialBgGrad" cx="50%" cy="45%" r="55%">
+        <stop offset="0%" stop-color="#051311" />
+        <stop offset="65%" stop-color="#020505" />
+        <stop offset="100%" stop-color="#000000" />
+      </radialGradient>
+
+      <linearGradient id="batteryArcGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop id="batGradStart" offset="0%" stop-color="#22e58b" />
+        <stop id="batGradEnd" offset="100%" stop-color="#22d3ee" />
+      </linearGradient>
+
+      <linearGradient id="startDomeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#4ef2b8" />
+        <stop offset="100%" stop-color="#1fc99c" />
+      </linearGradient>
+
+      <filter id="arcGlow" x="-20%" y="-20%" width="140%" height="140%">
+        <feGaussianBlur stdDeviation="3" result="blur" />
+        <feMerge>
+          <feMergeNode in="blur" />
+          <feMergeNode in="SourceGraphic" />
+        </feMerge>
+      </filter>
+
+      <filter id="domeGlow" x="-15%" y="-15%" width="130%" height="130%">
+        <feGaussianBlur stdDeviation="4" result="blur" />
+        <feMerge>
+          <feMergeNode in="blur" />
+          <feMergeNode in="SourceGraphic" />
+        </feMerge>
+      </filter>
+    </defs>
+
+    <!-- Фон -->
+    <rect x="0" y="0" width="708" height="398" fill="#090d10" />
+
+    <!-- Безель OnePlus Watch 4 -->
+    <circle cx="354" cy="199" r="177.11" fill="url(#bezelRimGrad)" stroke="#36414a" stroke-width="2" />
+    <circle cx="354" cy="199" r="160.28" fill="url(#dialBgGrad)" stroke="#1e272e" stroke-width="1.5" />
+
+    <!-- Подложка верхней дуги батареи -->
+    <path d="M 235.80 119.27 A 142.57 142.57 0 0 1 472.20 119.27"
+          fill="none" stroke="#1b262c" stroke-width="8.5" stroke-linecap="round" />
+
+    <!-- Активная дуга батареи -->
+    <path id="batteryArc"
+          d="M 235.80 119.27 A 142.57 142.57 0 0 1 472.20 119.27"
+          fill="none" stroke="url(#batteryArcGrad)" stroke-width="8.5" stroke-linecap="round"
+          filter="url(#arcGlow)" opacity="0.95" />
+
+    <!-- Верхний текст заряда -->
+    <g transform="translate(354, 96)">
+      <polygon id="boltIcon" points="-26,-7 -32,1 -27,1 -29,8 -21,0 -26,0" fill="#22e58b" />
+      <text id="batteryText" x="4" y="5" text-anchor="middle" fill="#ffffff" font-size="16" font-weight="600">97 %</text>
+    </g>
+
+    <!-- Капсула лидара (синхронна с зарядом) -->
+    <rect id="lidarCapsule" x="331" y="112" width="46" height="8" rx="4"
+          fill="rgba(34, 229, 139, 0.14)" stroke="#22e58b" stroke-width="2" />
+
+    <!-- Левая щёточка -->
+    <g transform="translate(249.97, 199.00) rotate(-4.98)">
+      <polyline points="-10,-11 0,0 -10,11" fill="none" stroke="#22e58b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+
+    <!-- Правая щёточка -->
+    <g transform="translate(458.03, 199.00) rotate(4.98)">
+      <polyline points="10,-11 0,0 10,11" fill="none" stroke="#22e58b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+
+    <!-- Кнопка Старт (пухлый купол по точным кривым Безье) -->
+    <g class="btn-interactive" role="button" tabindex="0" aria-label="Старт уборки" onclick="alert('Команда: Старт уборки')">
+      <path d="M 257.94 189.26 C 261.78 126.99, 446.22 126.99, 450.06 189.26 Q 451.03 202.54, 436.62 202.54 L 271.38 202.54 Q 256.97 202.54, 257.94 189.26 Z"
+            fill="url(#startDomeGrad)" stroke="#a7f3d0" stroke-width="2.4" filter="url(#domeGlow)" />
+      <polygon points="354.00,143.81 346.56,156.74 361.44,156.74" fill="#06281e" />
+      <text x="354" y="188.37" text-anchor="middle" fill="#05221a" font-size="15" font-weight="600">Старт</text>
+    </g>
+
+    <!-- Левая нижняя кнопка: Пауза -->
+    <g class="btn-interactive" role="button" tabindex="0" aria-label="Пауза" onclick="alert('Команда: Пауза')">
+      <path d="M 258.5 214 Q 258.5 208, 265 208 L 345 208 Q 350 208, 350 214 L 350 274 Q 350 280, 343 279 C 296 274, 263 248, 258.5 214 Z"
+            fill="#071110" stroke="#22c59e" stroke-width="1.8" />
+      <rect x="303" y="227" width="3.5" height="12" rx="1" fill="#fbbf24" />
+      <rect x="310" y="227" width="3.5" height="12" rx="1" fill="#fbbf24" />
+      <text x="308" y="257" text-anchor="middle" fill="#e5e7eb" font-size="13.5" font-weight="500">Пауза</text>
+    </g>
+
+    <!-- Правая нижняя кнопка: На базу -->
+    <g class="btn-interactive" role="button" tabindex="0" aria-label="На базу" onclick="alert('Команда: На базу')">
+      <path d="M 358 214 Q 358 208, 363 208 L 443 208 Q 449.5 208, 449.5 214 C 445 248, 412 274, 365 279 Q 358 280, 358 274 Z"
+            fill="#071110" stroke="#22c59e" stroke-width="1.8" />
+      <polygon points="399,225 391,232 394,232 394,239 404,239 404,232 407,232" fill="#2dd4bf" />
+      <text x="399" y="257" text-anchor="middle" fill="#e5e7eb" font-size="13.5" font-weight="500">На базу</text>
+    </g>
+
+    <!-- Компактная плашка статуса сети (аккуратно вписана над нижней дугой) -->
+    <g id="statusBadge">
+      <rect id="statusBadgeBg" x="305" y="292" width="98" height="24" rx="12"
+            fill="#061210" stroke="#22e58b" stroke-width="1.5" />
+      <circle id="statusDot" cx="321" cy="304" r="4" fill="#22e58b" />
+      <text id="statusLabel" x="360" y="308.5" text-anchor="middle" fill="#ffffff" font-size="12.5" font-weight="500">В сети</text>
+    </g>
+
+    <!-- Нижняя дуга статуса -->
+    <path id="bottomArc"
+          d="M 433.73 317.20 A 142.57 142.57 0 0 1 274.27 317.20"
+          fill="none" stroke="#22e58b" stroke-width="3.9" stroke-linecap="round"
+          filter="url(#arcGlow)" opacity="0.9" />
+  </svg>
+</div>
+
+<div class="controls-panel">
+  <div class="control-group">
+    <label class="control-label" for="batterySlider">Заряд батареи</label>
+    <div class="slider-row">
+      <input type="range" id="batterySlider" min="0" max="100" value="97" />
+      <span class="battery-val" id="sliderValue">97 %</span>
+    </div>
+  </div>
+
+  <div class="control-group">
+    <label class="control-label" for="statusSelect">Статус сети</label>
+    <select id="statusSelect">
+      <option value="online" selected>В сети</option>
+      <option value="sleep">Сон</option>
+      <option value="offline">Нет связи</option>
+    </select>
+  </div>
+</div>
+
+<script>
+  const batterySlider = document.getElementById('batterySlider');
+  const sliderValue = document.getElementById('sliderValue');
+  const batteryText = document.getElementById('batteryText');
+  const batteryArc = document.getElementById('batteryArc');
+  const boltIcon = document.getElementById('boltIcon');
+  const lidarCapsule = document.getElementById('lidarCapsule');
+  const batGradStart = document.getElementById('batGradStart');
+  const batGradEnd = document.getElementById('batGradEnd');
+
+  const statusSelect = document.getElementById('statusSelect');
+  const statusBadgeBg = document.getElementById('statusBadgeBg');
+  const statusDot = document.getElementById('statusDot');
+  const statusLabel = document.getElementById('statusLabel');
+  const bottomArc = document.getElementById('bottomArc');
+
+  const arcLength = batteryArc.getTotalLength();
+  batteryArc.style.strokeDasharray = arcLength;
+
+  function updateBattery(val) {
+    const pct = Math.max(0, Math.min(100, Number(val)));
+    sliderValue.textContent = pct + ' %';
+    batteryText.textContent = pct + ' %';
+
+    const offset = arcLength * (1 - pct / 100);
+    batteryArc.style.strokeDashoffset = offset;
+
+    let colorPrimary, colorSecondary, lidarFill;
+    if (pct > 30) {
+      colorPrimary = '#22e58b';
+      colorSecondary = '#22d3ee';
+      lidarFill = 'rgba(34, 229, 139, 0.14)';
+    } else if (pct >= 15) {
+      colorPrimary = '#facc15';
+      colorSecondary = '#eab308';
+      lidarFill = 'rgba(250, 204, 21, 0.16)';
+    } else {
+      // Чисто красный без малинового оттенка
+      colorPrimary = '#ef1d1d';
+      colorSecondary = '#dc2626';
+      lidarFill = 'rgba(239, 29, 29, 0.18)';
+    }
+
+    batGradStart.setAttribute('stop-color', colorPrimary);
+    batGradEnd.setAttribute('stop-color', colorSecondary);
+    boltIcon.setAttribute('fill', colorPrimary);
+    lidarCapsule.setAttribute('stroke', colorPrimary);
+    lidarCapsule.setAttribute('fill', lidarFill);
+  }
+
+  function updateStatus(mode) {
+    const map = {
+      online: { text: 'В сети', color: '#22e58b', width: 98, x: 305, dotX: 321, textX: 360 },
+      sleep:  { text: 'Сон',    color: '#facc15', width: 84, x: 312, dotX: 328, textX: 360 },
+      offline:{ text: 'Нет связи', color: '#ef1d1d', width: 116, x: 296, dotX: 311, textX: 360 }
+    };
+    const cfg = map[mode] || map.online;
+    statusBadgeBg.setAttribute('x', cfg.x);
+    statusBadgeBg.setAttribute('width', cfg.width);
+    statusBadgeBg.setAttribute('stroke', cfg.color);
+    statusDot.setAttribute('cx', cfg.dotX);
+    statusDot.setAttribute('fill', cfg.color);
+    statusLabel.setAttribute('x', cfg.textX);
+    statusLabel.textContent = cfg.text;
+    bottomArc.setAttribute('stroke', cfg.color);
+  }
+
+  batterySlider.addEventListener('input', (e) => updateBattery(e.target.value));
+  statusSelect.addEventListener('change', (e) => updateStatus(e.target.value));
+
+  updateBattery(97);
+  updateStatus('online');
+</script>
+
+</body>
+</html>
