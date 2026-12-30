@@ -1,960 +1,1370 @@
 package ru.zugr09.redmond.wear
 
 import android.app.Activity
-import android.app.AlertDialog
-import android.app.DownloadManager
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
-import android.graphics.Shader
-import android.graphics.Typeface
+import android.graphics.*
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.InputType
-import android.util.Base64
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
+import android.widget.*
 import androidx.core.content.FileProvider
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedReader
 import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
-import kotlin.math.min
+import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
 
-    private data class Strings(
-        val start: String,
-        val pause: String,
-        val dock: String,
-        val online: String,
-        val sleep: String,
-        val offline: String,
+    companion object {
+        private const val PREFS_NAME = "zigma_wear_prefs"
+        private const val KEY_HOST = "saved_host"
+        private const val KEY_TOKEN = "saved_token"
+        private const val KEY_DOCK_ACTION = "saved_dock_action"
+        private const val DEFAULT_PORT = 8765
+        private const val GITHUB_API_RELEASES = "https://github.com"
+    }
+
+    enum class LinkState {
+        ONLINE,
+        SLEEP,
+        OFFLINE
+    }
+
+    data class Strings(
+        val btnStart: String,
+        val btnPause: String,
+        val btnDock: String,
+        val statusOnline: String,
+        val statusSleep: String,
+        val statusOffline: String,
+        val diagWaiting: String,
+        val diagSearching: String,
+        val diagFound: String,
+        val diagNotFound: String,
         val settingsTitle: String,
-        val hostHint: String,
-        val passHint: String,
+        val ipLabel: String,
+        val tokenLabel: String,
+        val tokenHint: String,
         val saveBtn: String,
         val scanBtn: String,
-        val updateBtn: String,
-        val cancelBtn: String,
-        val scanning: String,
-        val foundMsg: String,
-        val notFoundMsg: String,
-        val checkingUpdate: String,
-        val upToDate: String,
-        val downloadingUpdate: String,
-        val updateError: String
+        val scanningBtn: String,
+        val versionPrefix: String,
+        val checkUpdateBtn: String,
+        val checkingGithub: String,
+        val noApkFound: String,
+        val downloadingPrefix: String,
+        val installingPrefix: String,
+        val closeBtn: String
     )
 
-    private fun getLocalizedStrings(): Strings {
-        return when (Locale.getDefault().language.lowercase(Locale.ROOT)) {
+    private fun resolveStrings(): Strings {
+        return when (Locale.getDefault().language.lowercase()) {
             "ru" -> Strings(
-                start = "Старт",
-                pause = "Пауза",
-                dock = "На базу",
-                online = "В сети",
-                sleep = "Сон",
-                offline = "Нет связи",
+                btnStart = "Старт",
+                btnPause = "Пауза",
+                btnDock = "На базу",
+                statusOnline = "В сети",
+                statusSleep = "Сон",
+                statusOffline = "Нет связи",
+                diagWaiting = "Ожидание подключения",
+                diagSearching = "Поиск пылесоса в Wi-Fi...",
+                diagFound = "Найден пылесос: ",
+                diagNotFound = "Пылесос в Wi-Fi не найден",
                 settingsTitle = "Настройки пылесоса",
-                hostHint = "IP или домен (напр. 10.10.0.56)",
-                passHint = "Пароль веб-панели",
-                saveBtn = "Сохранить",
-                scanBtn = "Найти по Wi-Fi",
-                updateBtn = "Проверить обновление",
-                cancelBtn = "Отмена",
-                scanning = "Поиск пылесоса...",
-                foundMsg = "Найден: ",
-                notFoundMsg = "Пылесос не найден",
-                checkingUpdate = "Проверка обновлений...",
-                upToDate = "Установлена последняя версия",
-                downloadingUpdate = "Загрузка обновления...",
-                updateError = "Ошибка проверки обновлений"
+                ipLabel = "IP-адрес или домен",
+                tokenLabel = "Ключ доступа (пароль)",
+                tokenHint = "Введите пароль панели",
+                saveBtn = "Сохранить и подключить",
+                scanBtn = "Найти пылесос по Wi-Fi",
+                scanningBtn = "Поиск пылесоса...",
+                versionPrefix = "Версия: ",
+                checkUpdateBtn = "Проверить обновление",
+                checkingGithub = "Проверка GitHub...",
+                noApkFound = "Релиз с APK не найден",
+                downloadingPrefix = "Скачивание ",
+                installingPrefix = "Установка ",
+                closeBtn = "Закрыть"
             )
             "de" -> Strings(
-                start = "Start",
-                pause = "Pause",
-                dock = "Basis",
-                online = "Online",
-                sleep = "Schlaf",
-                offline = "Offline",
-                settingsTitle = "Saugroboter-Einstellungen",
-                hostHint = "IP oder Domain (z.B. 10.10.0.56)",
-                passHint = "Web-Passwort",
-                saveBtn = "Speichern",
-                scanBtn = "WLAN-Suche",
-                updateBtn = "Nach Updates suchen",
-                cancelBtn = "Abbrechen",
-                scanning = "Suche läuft...",
-                foundMsg = "Gefunden: ",
-                notFoundMsg = "Kein Roboter gefunden",
-                checkingUpdate = "Suche nach Updates...",
-                upToDate = "Aktuelle Version installiert",
-                downloadingUpdate = "Update wird geladen...",
-                updateError = "Update-Fehler"
+                btnStart = "Start",
+                btnPause = "Pause",
+                btnDock = "Basis",
+                statusOnline = "Online",
+                statusSleep = "Schlaf",
+                statusOffline = "Offline",
+                diagWaiting = "Warte auf Verbindung",
+                diagSearching = "Suche im WLAN...",
+                diagFound = "Gefunden: ",
+                diagNotFound = "Kein Roboter im WLAN",
+                settingsTitle = "Roboter-Einstellungen",
+                ipLabel = "IP-Adresse oder Domain",
+                tokenLabel = "Zugangsschlüssel (Passwort)",
+                tokenHint = "Passwort eingeben",
+                saveBtn = "Speichern & Verbinden",
+                scanBtn = "Im WLAN suchen",
+                scanningBtn = "Suche läuft...",
+                versionPrefix = "Version: ",
+                checkUpdateBtn = "Nach Update suchen",
+                checkingGithub = "Prüfe GitHub...",
+                noApkFound = "Kein APK-Release gefunden",
+                downloadingPrefix = "Lade herunter ",
+                installingPrefix = "Installiere ",
+                closeBtn = "Schließen"
             )
             "es" -> Strings(
-                start = "Iniciar",
-                pause = "Pausa",
-                dock = "Base",
-                online = "En línea",
-                sleep = "Reposo",
-                offline = "Sin red",
+                btnStart = "Iniciar",
+                btnPause = "Pausa",
+                btnDock = "Base",
+                statusOnline = "En línea",
+                statusSleep = "Reposo",
+                statusOffline = "Sin red",
+                diagWaiting = "Esperando conexión",
+                diagSearching = "Buscando en Wi-Fi...",
+                diagFound = "Encontrado: ",
+                diagNotFound = "Robot no encontrado en Wi-Fi",
                 settingsTitle = "Ajustes del robot",
-                hostHint = "IP o dominio (ej. 10.10.0.56)",
-                passHint = "Contraseña web",
-                saveBtn = "Guardar",
-                scanBtn = "Buscar Wi-Fi",
-                updateBtn = "Buscar actualización",
-                cancelBtn = "Cancelar",
-                scanning = "Buscando robot...",
-                foundMsg = "Encontrado: ",
-                notFoundMsg = "Robot no encontrado",
-                checkingUpdate = "Buscando actualizaciones...",
-                upToDate = "Ya tienes la última versión",
-                downloadingUpdate = "Descargando actualización...",
-                updateError = "Error al buscar actualizaciones"
+                ipLabel = "Dirección IP o dominio",
+                tokenLabel = "Clave de acceso (contraseña)",
+                tokenHint = "Introduce la contraseña",
+                saveBtn = "Guardar y conectar",
+                scanBtn = "Buscar robot por Wi-Fi",
+                scanningBtn = "Buscando...",
+                versionPrefix = "Versión: ",
+                checkUpdateBtn = "Buscar actualización",
+                checkingGithub = "Comprobando GitHub...",
+                noApkFound = "No se encontró APK",
+                downloadingPrefix = "Descargando ",
+                installingPrefix = "Instalando ",
+                closeBtn = "Cerrar"
             )
             else -> Strings(
-                start = "Start",
-                pause = "Pause",
-                dock = "Dock",
-                online = "Online",
-                sleep = "Sleep",
-                offline = "Offline",
+                btnStart = "Start",
+                btnPause = "Pause",
+                btnDock = "Dock",
+                statusOnline = "Online",
+                statusSleep = "Sleep",
+                statusOffline = "Offline",
+                diagWaiting = "Waiting for connection",
+                diagSearching = "Scanning Wi-Fi...",
+                diagFound = "Found vacuum: ",
+                diagNotFound = "Vacuum not found on Wi-Fi",
                 settingsTitle = "Vacuum Settings",
-                hostHint = "IP or domain (e.g. 10.10.0.56)",
-                passHint = "Web panel password",
-                saveBtn = "Save",
-                scanBtn = "Scan Wi-Fi",
-                updateBtn = "Check for updates",
-                cancelBtn = "Cancel",
-                scanning = "Scanning Wi-Fi...",
-                foundMsg = "Found: ",
-                notFoundMsg = "Vacuum not found",
-                checkingUpdate = "Checking for updates...",
-                upToDate = "You are on the latest version",
-                downloadingUpdate = "Downloading update...",
-                updateError = "Update check failed"
+                ipLabel = "IP Address or Domain",
+                tokenLabel = "Access Key (Password)",
+                tokenHint = "Enter panel password",
+                saveBtn = "Save & Connect",
+                scanBtn = "Find Vacuum on Wi-Fi",
+                scanningBtn = "Scanning...",
+                versionPrefix = "Version: ",
+                checkUpdateBtn = "Check for Update",
+                checkingGithub = "Checking GitHub...",
+                noApkFound = "No APK release found",
+                downloadingPrefix = "Downloading ",
+                installingPrefix = "Installing ",
+                closeBtn = "Close"
             )
         }
     }
+    private lateinit var str: Strings
 
-    private enum class ConnState { ONLINE, SLEEP, OFFLINE }
-
-    private val prefs by lazy { getSharedPreferences("zigma_wear_prefs", Context.MODE_PRIVATE) }
     private val executor = Executors.newCachedThreadPool()
-    private val uiHandler = Handler(Looper.getMainLooper())
+    private val mainHandler = Handler(Looper.getMainLooper())
 
-    private var batteryLevel: Int = 100
-    private var connState: ConnState = ConnState.OFFLINE
-    private var isSleepingFlag: Boolean = false
-    private var workingDockEndpoint: String? = null
-    private var lastTouchTime: Long = 0L
+    private lateinit var rootContainer: FrameLayout
+    private lateinit var watchCanvasView: RobotWatchView
+    private var settingsOverlay: ScrollView? = null
 
-    private lateinit var watchView: RobotWatchView
+    private var savedHost: String = ""
+    private var savedToken: String = ""
+    private var savedDockAction: String = ""
+    private var sessionCookie: String = ""
+
+    private var batteryPercent: Int = -1
+    private var linkState: LinkState = LinkState.OFFLINE
+    private var lastDiagMessage: String = ""
+    private var isPollingActive: Boolean = false
+    private var isScanningNetwork: Boolean = false
+    private var lastCommandTimestamp: Long = 0L
 
     private val pollRunnable = object : Runnable {
         override fun run() {
-            fetchStatus()
-            uiHandler.postDelayed(this, 4500L)
+            if (!isPollingActive) return
+            fetchRobotStatus()
+            mainHandler.postDelayed(this, 2500L)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        watchView = RobotWatchView(this)
-        setContentView(watchView)
+        str = resolveStrings()
+        lastDiagMessage = str.diagWaiting
 
-        val savedHost = prefs.getString("host", "") ?: ""
-        if (savedHost.isBlank()) {
-            scanLanForVacuum(silent = false)
+        Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
+            val msg = throwable.message ?: throwable.javaClass.simpleName
+            lastDiagMessage = "Error: $msg"
+        }
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        savedHost = prefs.getString(KEY_HOST, "")?.trim().orEmpty()
+        savedToken = prefs.getString(KEY_TOKEN, "")?.trim().orEmpty()
+        savedDockAction = prefs.getString(KEY_DOCK_ACTION, "")?.trim().orEmpty()
+
+        buildMainUi()
+
+        if (savedHost.isEmpty()) {
+            scanLocalNetworkForVacuum(autoOpenPasswordOnFound = true)
         }
     }
 
     override fun onResume() {
         super.onResume()
-        uiHandler.removeCallbacks(pollRunnable)
-        uiHandler.post(pollRunnable)
+        str = resolveStrings()
+        if (savedHost.isNotEmpty()) {
+            startPolling()
+        }
     }
 
     override fun onPause() {
         super.onPause()
-        uiHandler.removeCallbacks(pollRunnable)
+        stopPolling()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        stopPolling()
+        executor.shutdownNow()
+    }
+
+    private fun buildMainUi() {
+        rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+        }
+
+        watchCanvasView = RobotWatchView(this).apply {
+            setLabels(str.btnStart, str.btnPause, str.btnDock)
+            onStartClick = { sendRobotCommand("clean") }
+            onPauseClick = { sendRobotCommand("pause") }
+            onDockClick = { sendDockCommandWithFallback() }
+            onStatusPillClick = { openSettingsOverlay(autoFocusToken = false) }
+        }
+
+        rootContainer.addView(
+            watchCanvasView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        setContentView(rootContainer)
+        refreshWatchFace()
+    }
+
+    private fun startPolling() {
+        if (isPollingActive) return
+        isPollingActive = true
+        mainHandler.removeCallbacks(pollRunnable)
+        mainHandler.post(pollRunnable)
+    }
+
+    private fun stopPolling() {
+        isPollingActive = false
+        mainHandler.removeCallbacks(pollRunnable)
+    }
+
+    private fun refreshWatchFace() {
+        watchCanvasView.setLabels(str.btnStart, str.btnPause, str.btnDock)
+        watchCanvasView.updateState(
+            battery = batteryPercent,
+            state = linkState,
+            statusLabel = when (linkState) {
+                LinkState.ONLINE -> str.statusOnline
+                LinkState.SLEEP -> str.statusSleep
+                LinkState.OFFLINE -> str.statusOffline
+            }
+        )
     }
 
     private fun buildBaseUrl(rawHost: String): String {
-        val h = rawHost.trim().removeSuffix("/")
-        if (h.startsWith("http://") || h.startsWith("https://")) return h
-        return if (h.contains(":")) "http://$h" else "http://$h:8765"
-    }
-
-    private fun applyAuth(conn: HttpURLConnection) {
-        val pass = prefs.getString("password", "") ?: ""
-        if (pass.isNotBlank()) {
-            val token = Base64.encodeToString("admin:$pass".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-            conn.setRequestProperty("Authorization", "Basic $token")
+        val clean = rawHost.trim().removeSuffix("/")
+        if (clean.startsWith("http://") || clean.startsWith("https://")) {
+            return clean
+        }
+        return if (clean.contains(":")) {
+            "http://$clean"
+        } else {
+            "http://$clean:$DEFAULT_PORT"
         }
     }
 
-    private fun fetchStatus() {
-        val host = prefs.getString("host", "") ?: ""
-        if (host.isBlank()) {
-            connState = ConnState.OFFLINE
-            watchView.postInvalidate()
-            return
+    private fun applyAuthHeaders(conn: HttpURLConnection) {
+        conn.setRequestProperty("Accept", "application/json")
+        conn.setRequestProperty("X-Zigma-Request", "1")
+        if (savedToken.isNotEmpty()) {
+            conn.setRequestProperty("Authorization", "Bearer $savedToken")
+            conn.setRequestProperty("X-Access-Key", savedToken)
         }
+        if (sessionCookie.isNotEmpty()) {
+            conn.setRequestProperty("Cookie", sessionCookie)
+        }
+    }
+
+    private fun tryLoginSession(baseUrl: String) {
+        if (savedToken.isEmpty()) return
+        val loginPaths = listOf("/api/login", "/login", "/api/auth")
+        val payloads = listOf(
+            JSONObject().put("password", savedToken).toString(),
+            JSONObject().put("key", savedToken).toString(),
+            JSONObject().put("token", savedToken).toString()
+        )
+        for (path in loginPaths) {
+            for (body in payloads) {
+                try {
+                    val conn = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 2500
+                        readTimeout = 2500
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        setRequestProperty("X-Zigma-Request", "1")
+                    }
+                    conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                    val code = conn.responseCode
+                    val setCookie = conn.getHeaderField("Set-Cookie")
+                    if (!setCookie.isNullOrEmpty()) {
+                        sessionCookie = setCookie.substringBefore(";")
+                    }
+                    if (code in 200..299) {
+                        val respText = conn.inputStream.bufferedReader().use { it.readText() }
+                        val json = JSONObject(respText)
+                        val tok = json.optString("token", json.optString("access_token", ""))
+                        if (tok.isNotEmpty() && sessionCookie.isEmpty()) {
+                            sessionCookie = "session=$tok"
+                        }
+                        conn.disconnect()
+                        return
+                    }
+                    conn.disconnect()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+    private fun fetchRobotStatus() {
+        if (savedHost.isEmpty()) return
+        val baseUrl = buildBaseUrl(savedHost)
 
         executor.execute {
             try {
-                val base = buildBaseUrl(host)
-                val url = URL("$base/api/status")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
+                var conn = (URL("$baseUrl/api/status").openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
-                    connectTimeout = 2500
-                    readTimeout = 2500
-                    applyAuth(this)
+                    connectTimeout = 3000
+                    readTimeout = 3000
+                    applyAuthHeaders(this)
                 }
-                val code = conn.responseCode
-                if (code in 200..299) {
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    val json = JSONObject(body)
-                    val bat = json.optInt("battery", json.optInt("bat", batteryLevel)).coerceIn(0, 100)
-                    val stateStr = json.optString("state", json.optString("status", "")).lowercase(Locale.ROOT)
-                    val sleepBool = json.optBoolean("sleep", false) ||
-                            json.optBoolean("is_sleeping", false) ||
-                            stateStr.contains("sleep") ||
-                            stateStr.contains("сон")
 
-                    batteryLevel = bat
-                    isSleepingFlag = sleepBool
-                    connState = if (sleepBool) ConnState.SLEEP else ConnState.ONLINE
-                } else {
-                    connState = ConnState.OFFLINE
+                var code = conn.responseCode
+                if (code == 401 || code == 403) {
+                    conn.disconnect()
+                    tryLoginSession(baseUrl)
+                    conn = (URL("$baseUrl/api/status").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 3000
+                        readTimeout = 3000
+                        applyAuthHeaders(this)
+                    }
+                    code = conn.responseCode
                 }
-                conn.disconnect()
-            } catch (_: Exception) {
-                connState = ConnState.OFFLINE
+
+                if (code in 200..299) {
+                    val raw = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
+                    conn.disconnect()
+                    parseStatusJson(raw)
+                } else {
+                    conn.disconnect()
+                    lastDiagMessage = "HTTP $code ($savedHost)"
+                    mainHandler.post {
+                        linkState = LinkState.OFFLINE
+                        refreshWatchFace()
+                    }
+                }
+            } catch (e: Exception) {
+                lastDiagMessage = "Offline ($savedHost): ${e.message ?: e.javaClass.simpleName}"
+                mainHandler.post {
+                    linkState = LinkState.OFFLINE
+                    refreshWatchFace()
+                }
             }
-            uiHandler.post { watchView.invalidate() }
         }
     }
 
-    private fun sendCommand(action: String) {
-        val host = prefs.getString("host", "") ?: ""
-        if (host.isBlank()) {
-            showSettingsDialog()
+    private fun parseStatusJson(raw: String) {
+        try {
+            val root = JSONObject(raw)
+            val extractedBattery = findBatteryRecursive(root)
+            val workingStatus = findStringRecursive(
+                root,
+                listOf("working_status", "state", "status_text", "robot_state", "status")
+            )
+            val coreActive = root.optBoolean("core_active", true)
+
+            mainHandler.post {
+                if (extractedBattery in 0..100) {
+                    batteryPercent = extractedBattery
+                }
+                val lower = workingStatus.lowercase()
+                linkState = when {
+                    lower.contains("sleep") || lower.contains("standby") || lower.contains("idle") || !coreActive -> LinkState.SLEEP
+                    else -> LinkState.ONLINE
+                }
+                lastDiagMessage = "OK ($savedHost): ${workingStatus.ifEmpty { str.statusOnline }}"
+                refreshWatchFace()
+            }
+        } catch (e: Exception) {
+            lastDiagMessage = "JSON: ${e.message ?: "format"}"
+            mainHandler.post {
+                linkState = LinkState.ONLINE
+                refreshWatchFace()
+            }
+        }
+    }
+
+    private fun findBatteryRecursive(obj: JSONObject): Int {
+        val candidateKeys = listOf(
+            "battery", "battery_percent", "battery_level", "battery_soc",
+            "soc", "power", "charge", "elec", "electricity"
+        )
+        for (key in candidateKeys) {
+            if (obj.has(key)) {
+                val v = obj.optInt(key, -1)
+                if (v in 0..100) return v
+            }
+        }
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val child = obj.optJSONObject(k)
+            if (child != null) {
+                val nested = findBatteryRecursive(child)
+                if (nested in 0..100) return nested
+            }
+        }
+        return -1
+    }
+
+    private fun findStringRecursive(obj: JSONObject, targetKeys: List<String>): String {
+        for (key in targetKeys) {
+            if (obj.has(key)) {
+                val v = obj.optString(key, "")
+                if (v.isNotEmpty() && !v.startsWith("{")) return v
+            }
+        }
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val child = obj.optJSONObject(k)
+            if (child != null) {
+                val nested = findStringRecursive(child, targetKeys)
+                if (nested.isNotEmpty()) return nested
+            }
+        }
+        return ""
+    }
+
+    private fun sendRobotCommand(action: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastCommandTimestamp < 400L) return
+        lastCommandTimestamp = now
+
+        if (savedHost.isEmpty()) {
+            openSettingsOverlay(autoFocusToken = false)
+            return
+        }
+
+        val payloadObj = JSONObject().put("action", action)
+        if (action == "clean") {
+            payloadObj.put("fan_power", 2)
+        }
+        val payload = payloadObj.toString()
+
+        executor.execute {
+            val ok = executeCommandRequest(payload)
+            if (ok) {
+                mainHandler.post {
+                    linkState = LinkState.ONLINE
+                    refreshWatchFace()
+                }
+                fetchRobotStatus()
+            }
+        }
+    }
+
+    private fun sendDockCommandWithFallback() {
+        val now = System.currentTimeMillis()
+        if (now - lastCommandTimestamp < 400L) return
+        lastCommandTimestamp = now
+
+        if (savedHost.isEmpty()) {
+            openSettingsOverlay(autoFocusToken = false)
             return
         }
 
         executor.execute {
-            val base = buildBaseUrl(host)
-            when (action) {
-                "start" -> {
-                    val endpoints = listOf(
-                        "/api/clean/start" to JSONObject(),
-                        "/api/control" to JSONObject().put("command", "start"),
-                        "/api/command" to JSONObject().put("action", "start")
-                    )
-                    tryPostSequence(base, endpoints)
-                }
-                "pause" -> {
-                    val endpoints = listOf(
-                        "/api/clean/pause" to JSONObject(),
-                        "/api/clean/stop" to JSONObject(),
-                        "/api/control" to JSONObject().put("command", "pause"),
-                        "/api/command" to JSONObject().put("action", "pause")
-                    )
-                    tryPostSequence(base, endpoints)
-                }
-                "dock" -> {
-                    val cached = workingDockEndpoint
-                    val candidates = mutableListOf<Pair<String, JSONObject>>()
-                    if (cached != null) {
-                        candidates.add(cached to JSONObject())
-                        candidates.add(cached to JSONObject().put("command", "dock"))
+            val candidates = if (savedDockAction.isNotEmpty()) {
+                listOf(savedDockAction, "dock", "charge", "return", "go_home", "home").distinct()
+            } else {
+                listOf("dock", "charge", "return", "go_home", "home")
+            }
+
+            for (candidate in candidates) {
+                val payload = JSONObject().put("action", candidate).toString()
+                if (executeCommandRequest(payload)) {
+                    if (savedDockAction != candidate) {
+                        savedDockAction = candidate
+                        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                            .edit()
+                            .putString(KEY_DOCK_ACTION, candidate)
+                            .apply()
                     }
-                    candidates.addAll(
-                        listOf(
-                            "/api/charge" to JSONObject(),
-                            "/api/dock" to JSONObject(),
-                            "/api/clean/dock" to JSONObject(),
-                            "/api/home" to JSONObject(),
-                            "/api/control" to JSONObject().put("command", "dock"),
-                            "/api/control" to JSONObject().put("command", "charge"),
-                            "/api/command" to JSONObject().put("action", "dock")
-                        )
-                    )
-                    for ((ep, payload) in candidates) {
-                        if (postJson(base + ep, payload)) {
-                            workingDockEndpoint = ep
-                            break
-                        }
+                    mainHandler.post {
+                        linkState = LinkState.ONLINE
+                        refreshWatchFace()
                     }
+                    fetchRobotStatus()
+                    return@execute
                 }
             }
-            uiHandler.postDelayed({ fetchStatus() }, 700L)
         }
     }
 
-    private fun tryPostSequence(base: String, list: List<Pair<String, JSONObject>>) {
-        for ((ep, payload) in list) {
-            if (postJson(base + ep, payload)) return
-        }
-    }
-
-    private fun postJson(fullUrl: String, payload: JSONObject): Boolean {
+    private fun executeCommandRequest(payload: String): Boolean {
+        val baseUrl = buildBaseUrl(savedHost)
         return try {
-            val conn = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
+            var conn = (URL("$baseUrl/api/commands").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 2500
-                readTimeout = 2500
+                connectTimeout = 4000
+                readTimeout = 4000
                 doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                applyAuth(this)
+                setRequestProperty("Content-Type", "application/json")
+                applyAuthHeaders(this)
             }
-            val bytes = payload.toString().toByteArray(Charsets.UTF_8)
-            conn.outputStream.use { it.write(bytes) }
-            val code = conn.responseCode
+            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+
+            var code = conn.responseCode
+            if (code == 401 || code == 403) {
+                conn.disconnect()
+                tryLoginSession(baseUrl)
+                conn = (URL("$baseUrl/api/commands").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    applyAuthHeaders(this)
+                }
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                code = conn.responseCode
+            }
+
             conn.disconnect()
-            code in 200..299
-        } catch (_: Exception) {
+            if (code in 200..299) {
+                lastDiagMessage = "OK: $payload"
+                true
+            } else {
+                lastDiagMessage = "HTTP $code: $payload"
+                false
+            }
+        } catch (e: Exception) {
+            lastDiagMessage = "Net: ${e.message ?: "error"}"
             false
         }
     }
-
-    private fun scanLanForVacuum(silent: Boolean) {
-        val s = getLocalizedStrings()
-        if (!silent) {
-            uiHandler.post { Toast.makeText(this, s.scanning, Toast.LENGTH_SHORT).show() }
-        }
-        executor.execute {
-            val prefix = getLocalSubnetPrefix() ?: "192.168.1."
-            var foundIp: String? = null
-            val pool = Executors.newFixedThreadPool(24)
-            val lock = Any()
-
-            for (i in 2..254) {
-                val ip = "$prefix$i"
-                pool.execute {
-                    if (foundIp != null) return@execute
-                    if (isZigmaVacuum(ip)) {
-                        synchronized(lock) {
-                            if (foundIp == null) foundIp = ip
-                        }
-                    }
-                }
-            }
-            pool.shutdown()
-            while (!pool.isTerminated) {
-                if (foundIp != null) {
-                    pool.shutdownNow()
-                    break
-                }
-                Thread.sleep(50)
-            }
-
-            val result = foundIp
-            uiHandler.post {
-                if (result != null) {
-                    prefs.edit().putString("host", result).apply()
-                    Toast.makeText(this, s.foundMsg + result, Toast.LENGTH_SHORT).show()
-                    fetchStatus()
-                } else if (!silent) {
-                    Toast.makeText(this, s.notFoundMsg, Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun getLocalSubnetPrefix(): String? {
+    private fun isZigmaVacuumHost(ip: String): Boolean {
+        if (!isPortOpen(ip, DEFAULT_PORT, 240)) return false
         return try {
-            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            val ipInt = wm.connectionInfo.ipAddress
-            if (ipInt == 0) return null
-            val b1 = ipInt and 0xff
-            val b2 = (ipInt shr 8) and 0xff
-            val b3 = (ipInt shr 16) and 0xff
-            "$b1.$b2.$b3."
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun isZigmaVacuum(ip: String): Boolean {
-        try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(ip, 8765), 350)
-            }
-        } catch (_: Exception) {
-            return false
-        }
-        return try {
-            val conn = (URL("http://$ip:8765/api/status").openConnection() as HttpURLConnection).apply {
+            val conn = (URL("http://$ip:$DEFAULT_PORT/api/status").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 600
-                readTimeout = 600
-                applyAuth(this)
+                connectTimeout = 450
+                readTimeout = 450
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("X-Zigma-Request", "1")
             }
             val code = conn.responseCode
-            val serverHeader = (conn.getHeaderField("Server") ?: "").lowercase(Locale.ROOT)
-            val body = if (code in 200..299) {
-                conn.inputStream.bufferedReader().use { it.readText() }.lowercase(Locale.ROOT)
-            } else {
+            val serverHeader = conn.getHeaderField("Server").orEmpty().lowercase()
+            val contentType = conn.getHeaderField("Content-Type").orEmpty().lowercase()
+            val bodySample = try {
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                stream?.bufferedReader()?.use { it.readText() }?.take(200).orEmpty().lowercase()
+            } catch (_: Exception) {
                 ""
             }
             conn.disconnect()
-            if (serverHeader.contains("router") || serverHeader.contains("keenetic") || serverHeader.contains("openwrt")) {
-                return false
+
+            when {
+                bodySample.contains("battery") || bodySample.contains("working_status") || bodySample.contains("zigma") -> true
+                (code == 401 || code == 403) && (contentType.contains("json") || bodySample.contains("auth") || bodySample.contains("token") || serverHeader.contains("uvicorn") || serverHeader.contains("aiohttp") || serverHeader.contains("python")) -> true
+                else -> false
             }
-            code == 401 ||
-                body.contains("battery") ||
-                body.contains("zigma") ||
-                body.contains("hoslam") ||
-                body.contains("lidar")
         } catch (_: Exception) {
             false
         }
     }
 
-    private fun showSettingsDialog() {
-        val s = getLocalizedStrings()
-        val layout = LinearLayout(this).apply {
+    private fun scanLocalNetworkForVacuum(autoOpenPasswordOnFound: Boolean, onDone: ((String?) -> Unit)? = null) {
+        if (isScanningNetwork) return
+        isScanningNetwork = true
+        lastDiagMessage = str.diagSearching
+
+        executor.execute {
+            val subnet = detectLocalSubnet()
+            var foundIp: String? = null
+
+            val scanPool = Executors.newFixedThreadPool(28)
+            val lock = Any()
+
+            for (i in 2..254) {
+                val candidateIp = "$subnet.$i"
+                scanPool.execute {
+                    synchronized(lock) {
+                        if (foundIp != null) return@execute
+                    }
+                    if (isZigmaVacuumHost(candidateIp)) {
+                        synchronized(lock) {
+                            if (foundIp == null) {
+                                foundIp = candidateIp
+                            }
+                        }
+                    }
+                }
+            }
+
+            scanPool.shutdown()
+            try {
+                scanPool.awaitTermination(6, TimeUnit.SECONDS)
+            } catch (_: Exception) {
+            }
+
+            mainHandler.post {
+                isScanningNetwork = false
+                val ip = foundIp
+                if (ip != null) {
+                    savedHost = ip
+                    lastDiagMessage = str.diagFound + ip
+                    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(KEY_HOST, savedHost)
+                        .apply()
+                    onDone?.invoke(ip)
+                    if (autoOpenPasswordOnFound && savedToken.isEmpty()) {
+                        openSettingsOverlay(autoFocusToken = true)
+                    } else {
+                        startPolling()
+                    }
+                } else {
+                    lastDiagMessage = str.diagNotFound
+                    onDone?.invoke(null)
+                }
+            }
+        }
+    }
+
+    private fun detectLocalSubnet(): String {
+        try {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val ipInt = wm?.connectionInfo?.ipAddress ?: 0
+            if (ipInt != 0) {
+                val b1 = ipInt and 0xff
+                val b2 = (ipInt shr 8) and 0xff
+                val b3 = (ipInt shr 16) and 0xff
+                if (b1 > 0) return "$b1.$b2.$b3"
+            }
+        } catch (_: Exception) {
+        }
+        return "10.10.0"
+    }
+
+    private fun isPortOpen(ip: String, port: Int, timeoutMs: Int): Boolean {
+        return try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(ip, port), timeoutMs)
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openSettingsOverlay(autoFocusToken: Boolean) {
+        closeSettingsOverlay()
+
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            isFillViewport = true
+        }
+
+        val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(36, 24, 36, 12)
+            setPadding(dp(26), dp(24), dp(26), dp(36))
+            gravity = Gravity.CENTER_HORIZONTAL
         }
 
-        val hostInput = EditText(this).apply {
-            hint = s.hostHint
-            setText(prefs.getString("host", "") ?: "")
-            setSingleLine(true)
+        val title = TextView(this).apply {
+            text = str.settingsTitle
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
         }
-        val passInput = EditText(this).apply {
-            hint = s.passHint
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(prefs.getString("password", "") ?: "")
-            setSingleLine(true)
-        }
-        val infoLabel = TextView(this).apply {
-            textSize = 12f
-            setTextColor(Color.LTGRAY)
-            setPadding(0, 12, 0, 4)
-            text = "v${getCurrentVersionName()}"
-        }
+        container.addView(title)
 
-        layout.addView(hostInput)
-        layout.addView(passInput)
-        layout.addView(infoLabel)
+        val diagInfo = TextView(this).apply {
+            text = lastDiagMessage
+            setTextColor(Color.parseColor("#80CBC4"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(4))
+        }
+        container.addView(diagInfo)
 
-        AlertDialog.Builder(this)
-            .setTitle(s.settingsTitle)
-            .setView(layout)
-            .setPositiveButton(s.saveBtn) { _, _ ->
-                prefs.edit()
-                    .putString("host", hostInput.text.toString().trim())
-                    .putString("password", passInput.text.toString())
+        val ipLabel = TextView(this).apply {
+            text = str.ipLabel
+            setTextColor(Color.parseColor("#90A4AE"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        container.addView(ipLabel)
+
+        val ipInput = EditText(this).apply {
+            setText(savedHost)
+            hint = "10.10.0.56"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#546E7A"))
+            setBackgroundColor(Color.parseColor("#161A22"))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            isSingleLine = true
+        }
+        container.addView(ipInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        val tokenLabel = TextView(this).apply {
+            text = str.tokenLabel
+            setTextColor(Color.parseColor("#90A4AE"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        container.addView(tokenLabel)
+
+        val tokenInput = EditText(this).apply {
+            setText(savedToken)
+            hint = str.tokenHint
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#546E7A"))
+            setBackgroundColor(Color.parseColor("#161A22"))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            isSingleLine = true
+        }
+        container.addView(tokenInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val saveBtn = Button(this).apply {
+            text = str.saveBtn
+            setTextColor(Color.BLACK)
+            setBackgroundColor(Color.parseColor("#00E676"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setOnClickListener {
+                savedHost = ipInput.text.toString().trim()
+                savedToken = tokenInput.text.toString().trim()
+                sessionCookie = ""
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_HOST, savedHost)
+                    .putString(KEY_TOKEN, savedToken)
                     .apply()
-                workingDockEndpoint = null
-                fetchStatus()
+                closeSettingsOverlay()
+                if (savedHost.isNotEmpty()) {
+                    startPolling()
+                    fetchRobotStatus()
+                }
             }
-            .setNeutralButton(s.scanBtn) { _, _ ->
-                scanLanForVacuum(silent = false)
+        }
+        val btnParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(12)
+        }
+        container.addView(saveBtn, btnParams)
+
+        val scanBtn = Button(this).apply {
+            text = str.scanBtn
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#1E242E"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setOnClickListener {
+                text = str.scanningBtn
+                isEnabled = false
+                scanLocalNetworkForVacuum(autoOpenPasswordOnFound = false) { found ->
+                    text = str.scanBtn
+                    isEnabled = true
+                    diagInfo.text = lastDiagMessage
+                    if (found != null) {
+                        ipInput.setText(found)
+                    }
+                }
             }
-            .setNegativeButton(s.updateBtn) { _, _ ->
-                checkForUpdates()
+        }
+        container.addView(scanBtn, btnParams)
+
+        val updateStatusText = TextView(this).apply {
+            text = str.versionPrefix + getCurrentVersionName()
+            setTextColor(Color.parseColor("#90A4AE"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(4))
+        }
+        container.addView(updateStatusText)
+
+        val updateBtn = Button(this).apply {
+            text = str.checkUpdateBtn
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#1E242E"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setOnClickListener {
+                checkAndInstallUpdate(updateStatusText, this)
             }
-            .show()
+        }
+        container.addView(updateBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        val closeBtn = Button(this).apply {
+            text = str.closeBtn
+            setTextColor(Color.parseColor("#B0BEC5"))
+            setBackgroundColor(Color.parseColor("#12151B"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setOnClickListener { closeSettingsOverlay() }
+        }
+        container.addView(closeBtn, btnParams)
+
+        scroll.addView(container)
+        settingsOverlay = scroll
+        rootContainer.addView(
+            scroll,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        if (autoFocusToken) {
+            tokenInput.requestFocus()
+        }
+    }
+
+    private fun closeSettingsOverlay() {
+        settingsOverlay?.let {
+            rootContainer.removeView(it)
+        }
+        settingsOverlay = null
     }
 
     private fun getCurrentVersionName(): String {
         return try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.1"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.2"
         } catch (_: Exception) {
-            "1.0.1"
+            "1.0.2"
         }
     }
 
-    private fun checkForUpdates() {
-        val s = getLocalizedStrings()
-        Toast.makeText(this, s.checkingUpdate, Toast.LENGTH_SHORT).show()
+    private fun checkAndInstallUpdate(statusView: TextView, btn: Button) {
+        btn.isEnabled = false
+        statusView.text = str.checkingGithub
+
         executor.execute {
             try {
-                val url = URL("https://api.github.com/repos/zugr09/zigma-spark-wear/releases/latest")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
+                val conn = (URL(GITHUB_API_RELEASES).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 5000
                     readTimeout = 5000
                     setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "ZigmaSparkWear")
                 }
-                if (conn.responseCode in 200..299) {
-                    val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                    val tag = json.optString("tag_name", "")
-                    val assets = json.optJSONArray("assets")
-                    var apkUrl: String? = null
-                    if (assets != null) {
-                        for (i in 0 until assets.length()) {
-                            val asset = assets.getJSONObject(i)
-                            val name = asset.optString("name", "")
-                            if (name.endsWith(".apk")) {
-                                apkUrl = asset.optString("browser_download_url", "")
-                                break
-                            }
-                        }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    conn.disconnect()
+                    mainHandler.post {
+                        statusView.text = "GitHub HTTP $code"
+                        btn.isEnabled = true
                     }
-                    val lastTag = prefs.getString("installed_tag", "") ?: ""
-                    if (!apkUrl.isNullOrBlank() && (tag != lastTag || tag == "latest-wear")) {
-                        prefs.edit().putString("installed_tag", tag).apply()
-                        uiHandler.post { downloadAndInstallApk(apkUrl) }
-                    } else {
-                        uiHandler.post {
-                            Toast.makeText(this, s.upToDate, Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                } else {
-                    uiHandler.post {
-                        Toast.makeText(this, s.updateError, Toast.LENGTH_SHORT).show()
-                    }
+                    return@execute
                 }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
                 conn.disconnect()
-            } catch (_: Exception) {
-                uiHandler.post {
-                    Toast.makeText(this, s.updateError, Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
 
-    private fun downloadAndInstallApk(apkUrl: String) {
-        val s = getLocalizedStrings()
-        Toast.makeText(this, s.downloadingUpdate, Toast.LENGTH_SHORT).show()
-        val destFile = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "zigma-spark-wear-update.apk")
-        if (destFile.exists()) destFile.delete()
+                val releasesArray = JSONArray(body)
+                var targetRelease: JSONObject? = null
+                var apkUrl = ""
 
-        val request = DownloadManager.Request(Uri.parse(apkUrl)).apply {
-            setTitle("Zigma Spark Wear")
-            setDestinationUri(Uri.fromFile(destFile))
-            setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-        }
-        val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val downloadId = dm.enqueue(request)
-
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                val id = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
-                if (id == downloadId) {
-                    try {
-                        unregisterReceiver(this)
-                    } catch (_: Exception) {
+                for (r in 0 until releasesArray.length()) {
+                    val rel = releasesArray.getJSONObject(r)
+                    if (rel.optBoolean("draft", false)) continue
+                    val assets = rel.optJSONArray("assets") ?: continue
+                    for (i in 0 until assets.length()) {
+                        val item = assets.getJSONObject(i)
+                        val name = item.optString("name", "")
+                        if (name.endsWith(".apk")) {
+                            apkUrl = item.optString("browser_download_url", "")
+                            targetRelease = rel
+                            break
+                        }
                     }
-                    installApkFile(destFile)
+                    if (apkUrl.isNotEmpty()) break
+                }
+
+                if (targetRelease == null || apkUrl.isEmpty()) {
+                    mainHandler.post {
+                        statusView.text = str.noApkFound
+                        btn.isEnabled = true
+                    }
+                    return@execute
+                }
+
+                val tag = targetRelease.optString("tag_name", "").removePrefix("v")
+
+                mainHandler.post {
+                    statusView.text = str.downloadingPrefix + tag + "..."
+                }
+
+                val dlConn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 10000
+                    readTimeout = 15000
+                }
+                val apkFile = File(cacheDir, "zigma-update.apk")
+                dlConn.inputStream.use { input ->
+                    FileOutputStream(apkFile).use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                dlConn.disconnect()
+
+                mainHandler.post {
+                    statusView.text = str.installingPrefix + tag + "..."
+                    btn.isEnabled = true
+                    installApkFile(apkFile)
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    statusView.text = "Error: ${e.message ?: "network"}"
+                    btn.isEnabled = true
                 }
             }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), Context.RECEIVER_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE))
+    }
+
+    private fun installApkFile(apkFile: File) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                val permIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(permIntent)
+                return
+            }
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
         }
     }
 
-    private fun installApkFile(file: File) {
-        if (!file.exists()) return
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        startActivity(intent)
+    private fun dp(value: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
     }
+    private class RobotWatchView(context: Context) : View(context) {
 
-    private inner class RobotWatchView(context: Context) : View(context) {
+        var onStartClick: (() -> Unit)? = null
+        var onPauseClick: (() -> Unit)? = null
+        var onDockClick: (() -> Unit)? = null
+        var onStatusPillClick: (() -> Unit)? = null
+
+        private var labelStart: String = "Старт"
+        private var labelPause: String = "Пауза"
+        private var labelDock: String = "На базу"
+
+        private var battery: Int = -1
+        private var linkState: LinkState = LinkState.OFFLINE
+        private var statusText: String = "Нет связи"
+        private var pressedZone: Int = 0
+
+        fun setLabels(start: String, pause: String, dock: String) {
+            this.labelStart = start
+            this.labelPause = pause
+            this.labelDock = dock
+        }
 
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
             style = Paint.Style.FILL
         }
 
-        private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val arcTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#182026")
             style = Paint.Style.STROKE
+            strokeWidth = 4.6f
             strokeCap = Paint.Cap.ROUND
         }
 
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val batteryArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4.6f
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        private val bottomArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4.2f
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        private val domeFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
         }
 
-        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val domeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
+            strokeWidth = 1.6f
         }
 
-        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val subBtnFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+
+        private val subBtnStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.6f
+        }
+
+        private val lidarFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0A1214")
+            style = Paint.Style.FILL
+        }
+
+        private val lidarStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.6f
+        }
+
+        private val sweeperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.0f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        private val iconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+
+        private val iconStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.8f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        private val batteryTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
             textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = Typeface.DEFAULT_BOLD
         }
 
-        private val startHitRect = RectF()
-        private val pauseHitRect = RectF()
-        private val dockHitRect = RectF()
-        private val statusHitRect = RectF()
+        private val startTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#051A14")
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+
+        private val subBtnTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+
+        private val pillFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0C1214")
+            style = Paint.Style.FILL
+        }
+
+        private val pillStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.4f
+        }
+
+        private val pillDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+
+        private val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.LEFT
+            typeface = Typeface.DEFAULT_BOLD
+        }
+
+        private val startDomePath = Path()
+        private val pauseBtnPath = Path()
+        private val dockBtnPath = Path()
+        private val playTrianglePath = Path()
+        private val houseIconPath = Path()
+        private val boltIconPath = Path()
+
+        fun updateState(battery: Int, state: LinkState, statusLabel: String) {
+            this.battery = battery
+            this.linkState = state
+            this.statusText = statusLabel
+            invalidate()
+        }
+
+        private fun getAccentColor(): Int {
+            return when (linkState) {
+                LinkState.ONLINE -> Color.parseColor("#1DE9B6")
+                LinkState.SLEEP -> Color.parseColor("#FFC107")
+                LinkState.OFFLINE -> Color.parseColor("#FF5252")
+            }
+        }
+        private fun buildShapes() {
+            startDomePath.reset()
+            startDomePath.moveTo(46f, 114f)
+            startDomePath.quadTo(37f, 114f, 38f, 104f)
+            startDomePath.cubicTo(42f, 70f, 80f, 56f, 120f, 56f)
+            startDomePath.cubicTo(160f, 56f, 198f, 70f, 202f, 104f)
+            startDomePath.quadTo(203f, 114f, 194f, 114f)
+            startDomePath.lineTo(46f, 114f)
+            startDomePath.close()
+
+            pauseBtnPath.reset()
+            pauseBtnPath.moveTo(42f, 120f)
+            pauseBtnPath.lineTo(116.5f, 120f)
+            pauseBtnPath.lineTo(116.5f, 174f)
+            pauseBtnPath.lineTo(84f, 174f)
+            pauseBtnPath.cubicTo(55f, 174f, 40f, 155f, 39f, 126f)
+            pauseBtnPath.quadTo(39f, 120f, 42f, 120f)
+            pauseBtnPath.close()
+
+            dockBtnPath.reset()
+            dockBtnPath.moveTo(123.5f, 120f)
+            dockBtnPath.lineTo(198f, 120f)
+            dockBtnPath.quadTo(201f, 120f, 201f, 126f)
+            dockBtnPath.cubicTo(200f, 155f, 185f, 174f, 156f, 174f)
+            dockBtnPath.lineTo(123.5f, 174f)
+            dockBtnPath.lineTo(123.5f, 120f)
+            dockBtnPath.close()
+
+            playTrianglePath.reset()
+            playTrianglePath.moveTo(116f, 67f)
+            playTrianglePath.lineTo(116f, 80f)
+            playTrianglePath.lineTo(127f, 73.5f)
+            playTrianglePath.close()
+
+            houseIconPath.reset()
+            houseIconPath.moveTo(154f, 141f)
+            houseIconPath.lineTo(160f, 135.5f)
+            houseIconPath.lineTo(166f, 141f)
+            houseIconPath.lineTo(166f, 147.5f)
+            houseIconPath.lineTo(154f, 147.5f)
+            houseIconPath.close()
+        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val w = width.toFloat()
-            val h = height.toFloat()
-            val size = min(w, h)
-            val cx = w / 2f
-            val cy = h / 2f
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
-            canvas.drawRect(0f, 0f, w, h, bgPaint)
+            val minDim = minOf(width, height).toFloat()
+            val scale = minDim / 240f
+            val dx = (width - 240f * scale) / 2f
+            val dy = (height - 240f * scale) / 2f
 
-            val s = getLocalizedStrings()
+            canvas.save()
+            canvas.translate(dx, dy)
+            canvas.scale(scale, scale)
 
-            val accentColor = when (connState) {
-                ConnState.ONLINE -> Color.parseColor("#1DE9B6")
-                ConnState.SLEEP -> Color.parseColor("#FFD54F")
-                ConnState.OFFLINE -> Color.parseColor("#FF5252")
-            }
+            buildShapes()
 
-            // 1px margin from bezel edge
-            val outerStroke = size * 0.022f
-            val outerRadius = (size / 2f) - 1f - (outerStroke / 2f)
-            val outerOval = RectF(
-                cx - outerRadius,
-                cy - outerRadius,
-                cx + outerRadius,
-                cy + outerRadius
-            )
+            val accentColor = getAccentColor()
 
-            // Top Battery Arc
-            arcPaint.strokeWidth = outerStroke
-            val batFraction = (batteryLevel.coerceIn(0, 100)) / 100f
-            val fullBatSweep = 104f
-            val batSweep = fullBatSweep * batFraction
-            val batStartAngle = -90f - (batSweep / 2f)
+            val outerArcRect = RectF(3.3f, 3.3f, 236.7f, 236.7f)
+            canvas.drawArc(outerArcRect, 222f, 96f, false, arcTrackPaint)
 
-            if (batteryLevel > 30) {
-                arcPaint.shader = LinearGradient(
-                    cx - outerRadius * 0.8f,
-                    cy - outerRadius,
-                    cx + outerRadius * 0.8f,
-                    cy - outerRadius * 0.4f,
+            val pct = if (battery in 0..100) battery else 100
+            batteryArcPaint.shader = SweepGradient(
+                120f,
+                120f,
+                intArrayOf(
                     Color.parseColor("#00E676"),
+                    Color.parseColor("#1DE9B6"),
                     Color.parseColor("#29B6F6"),
-                    Shader.TileMode.CLAMP
-                )
-            } else if (batteryLevel >= 15) {
-                arcPaint.shader = null
-                arcPaint.color = Color.parseColor("#FFD54F")
-            } else {
-                arcPaint.shader = null
-                arcPaint.color = Color.parseColor("#FF5252")
-            }
-            if (batSweep > 0.5f) {
-                canvas.drawArc(outerOval, batStartAngle, batSweep, false, arcPaint)
-            }
-            arcPaint.shader = null
-
-            // Bottom Status Arc
-            arcPaint.color = accentColor
-            val bottomSweep = 76f
-            canvas.drawArc(outerOval, 90f - bottomSweep / 2f, bottomSweep, false, arcPaint)
-
-            // Battery Text + Lightning Bolt
-            val batTextY = cy - size * 0.305f
-            textPaint.textSize = size * 0.056f
-            textPaint.color = Color.WHITE
-            val batLabel = "$batteryLevel %"
-            val textW = textPaint.measureText(batLabel)
-            val boltSize = size * 0.046f
-            val totalRowW = boltSize + size * 0.015f + textW
-            val rowLeft = cx - totalRowW / 2f
-
-            val boltPath = Path().apply {
-                val bx = rowLeft + boltSize * 0.5f
-                val by = batTextY - boltSize * 0.42f
-                moveTo(bx + boltSize * 0.12f, by - boltSize * 0.45f)
-                lineTo(bx - boltSize * 0.28f, by + boltSize * 0.05f)
-                lineTo(bx - boltSize * 0.02f, by + boltSize * 0.05f)
-                lineTo(bx - boltSize * 0.15f, by + boltSize * 0.48f)
-                lineTo(bx + boltSize * 0.28f, by - boltSize * 0.04f)
-                lineTo(bx + boltSize * 0.02f, by - boltSize * 0.04f)
-                close()
-            }
-            fillPaint.shader = null
-            fillPaint.color = Color.parseColor("#00E676")
-            canvas.drawPath(boltPath, fillPaint)
-
-            canvas.drawText(batLabel, rowLeft + boltSize + size * 0.015f + textW / 2f, batTextY, textPaint)
-
-            // Lidar Turret Pill
-            val lidarW = size * 0.20f
-            val lidarH = size * 0.042f
-            val lidarRect = RectF(
-                cx - lidarW / 2f,
-                cy - size * 0.255f,
-                cx + lidarW / 2f,
-                cy - size * 0.255f + lidarH
+                    Color.parseColor("#00E676")
+                ),
+                floatArrayOf(0.55f, 0.72f, 0.88f, 1.0f)
             )
-            fillPaint.color = Color.parseColor("#0D2620")
-            canvas.drawRoundRect(lidarRect, lidarH / 2f, lidarH / 2f, fillPaint)
-            strokePaint.strokeWidth = size * 0.007f
-            strokePaint.color = accentColor
-            canvas.drawRoundRect(lidarRect, lidarH / 2f, lidarH / 2f, strokePaint)
+            canvas.drawArc(outerArcRect, 222f, 96f * (pct / 100f), false, batteryArcPaint)
+            batteryArcPaint.shader = null
 
-            // Main Robot Body Dimensions
-            val bodyW = size * 0.64f
-            val bodyLeft = cx - bodyW / 2f
-            val bodyRight = cx + bodyW / 2f
-            val domeTop = cy - size * 0.185f
-            val domeBottom = cy + size * 0.015f
-            val splitGap = size * 0.014f
-            val lowerTop = domeBottom + splitGap
-            val lowerBottom = cy + size * 0.205f
+            val batStr = if (battery in 0..100) "$battery %" else "-- %"
+            batteryTextPaint.textSize = 12.5f
+            val textWidth = batteryTextPaint.measureText(batStr)
+            val totalRowWidth = 10f + textWidth
+            val startX = 120f - totalRowWidth / 2f
 
-            // Start Dome (Rounded top arch, slightly rounded bottom corners)
-            val domePath = Path().apply {
-                val rBottom = size * 0.028f
-                moveTo(bodyLeft, domeBottom - rBottom)
-                cubicTo(
-                    bodyLeft, domeTop + (domeBottom - domeTop) * 0.18f,
-                    cx - bodyW * 0.28f, domeTop,
-                    cx, domeTop
-                )
-                cubicTo(
-                    cx + bodyW * 0.28f, domeTop,
-                    bodyRight, domeTop + (domeBottom - domeTop) * 0.18f,
-                    bodyRight, domeBottom - rBottom
-                )
-                quadTo(bodyRight, domeBottom, bodyRight - rBottom, domeBottom)
-                lineTo(bodyLeft + rBottom, domeBottom)
-                quadTo(bodyLeft, domeBottom, bodyLeft, domeBottom - rBottom)
-                close()
-            }
+            boltIconPath.reset()
+            boltIconPath.moveTo(startX + 4.5f, 20f)
+            boltIconPath.lineTo(startX + 0.5f, 25.5f)
+            boltIconPath.lineTo(startX + 3.8f, 25.5f)
+            boltIconPath.lineTo(startX + 2.5f, 30.5f)
+            boltIconPath.lineTo(startX + 7.2f, 24.5f)
+            boltIconPath.lineTo(startX + 3.8f, 24.5f)
+            boltIconPath.close()
+            iconFillPaint.color = Color.parseColor("#00E676")
+            canvas.drawPath(boltIconPath, iconFillPaint)
 
-            fillPaint.shader = LinearGradient(
-                cx, domeTop,
-                cx, domeBottom,
-                Color.parseColor("#4EEAC3"),
-                Color.parseColor("#17B890"),
-                Shader.TileMode.CLAMP
+            canvas.drawText(batStr, startX + 10f + textWidth / 2f, 29.5f, batteryTextPaint)
+
+            val lidarRect = RectF(100f, 38.5f, 140f, 46.5f)
+            canvas.drawRoundRect(lidarRect, 4f, 4f, lidarFillPaint)
+            lidarStrokePaint.color = accentColor
+            canvas.drawRoundRect(lidarRect, 4f, 4f, lidarStrokePaint)
+
+            sweeperPaint.color = accentColor
+            canvas.drawLine(21f, 111f, 31f, 117.5f, sweeperPaint)
+            canvas.drawLine(31f, 117.5f, 21f, 124f, sweeperPaint)
+
+            canvas.drawLine(219f, 111f, 209f, 117.5f, sweeperPaint)
+            canvas.drawLine(209f, 117.5f, 219f, 124f, sweeperPaint)
+
+            val topC = if (pressedZone == 1) Color.parseColor("#26A69A") else Color.parseColor("#5EF2CC")
+            val botC = if (pressedZone == 1) Color.parseColor("#00897B") else Color.parseColor("#18B892")
+            domeFillPaint.shader = LinearGradient(
+                120f, 56f, 120f, 114f,
+                topC, botC, Shader.TileMode.CLAMP
             )
-            canvas.drawPath(domePath, fillPaint)
-            fillPaint.shader = null
+            canvas.drawPath(startDomePath, domeFillPaint)
+            domeFillPaint.shader = null
 
-            strokePaint.strokeWidth = size * 0.007f
-            strokePaint.color = Color.parseColor("#A7FFEB")
-            canvas.drawPath(domePath, strokePaint)
+            domeStrokePaint.color = Color.parseColor("#A7FFEB")
+            canvas.drawPath(startDomePath, domeStrokePaint)
 
-            // Play Triangle Icon
-            val triSize = size * 0.044f
-            val triCy = domeTop + (domeBottom - domeTop) * 0.34f
-            val triPath = Path().apply {
-                moveTo(cx - triSize * 0.35f, triCy - triSize * 0.48f)
-                lineTo(cx + triSize * 0.52f, triCy)
-                lineTo(cx - triSize * 0.35f, triCy + triSize * 0.48f)
-                close()
-            }
-            fillPaint.color = Color.parseColor("#06241C")
-            canvas.drawPath(triPath, fillPaint)
+            iconFillPaint.color = Color.parseColor("#051A14")
+            canvas.drawPath(playTrianglePath, iconFillPaint)
+            startTextPaint.textSize = 15.5f
+            canvas.drawText(labelStart, 120f, 99f, startTextPaint)
 
-            // Start Label
-            textPaint.textSize = size * 0.056f
-            textPaint.color = Color.parseColor("#06241C")
-            canvas.drawText(s.start, cx, domeTop + (domeBottom - domeTop) * 0.78f, textPaint)
+            subBtnStrokePaint.color = accentColor
 
-            startHitRect.set(bodyLeft - 8f, domeTop - 8f, bodyRight + 8f, domeBottom + splitGap * 0.45f)
+            subBtnFillPaint.color = if (pressedZone == 2) Color.parseColor("#1B262C") else Color.parseColor("#0E1518")
+            canvas.drawPath(pauseBtnPath, subBtnFillPaint)
+            canvas.drawPath(pauseBtnPath, subBtnStrokePaint)
 
-            // Lower Left (Pause) & Lower Right (Dock)
-            val halfW = (bodyW - splitGap) / 2f
-            val outerCorner = size * 0.115f
-            val innerCorner = size * 0.018f
+            subBtnFillPaint.color = if (pressedZone == 3) Color.parseColor("#1B262C") else Color.parseColor("#0E1518")
+            canvas.drawPath(dockBtnPath, subBtnFillPaint)
+            canvas.drawPath(dockBtnPath, subBtnStrokePaint)
 
-            val pauseRect = RectF(bodyLeft, lowerTop, bodyLeft + halfW, lowerBottom)
-            val pausePath = Path().apply {
-                addRoundRect(
-                    pauseRect,
-                    floatArrayOf(
-                        innerCorner, innerCorner,
-                        innerCorner, innerCorner,
-                        innerCorner, innerCorner,
-                        outerCorner, outerCorner
-                    ),
-                    Path.Direction.CW
-                )
-            }
-            fillPaint.color = Color.parseColor("#0D1715")
-            canvas.drawPath(pausePath, fillPaint)
-            strokePaint.strokeWidth = size * 0.007f
-            strokePaint.color = accentColor
-            canvas.drawPath(pausePath, strokePaint)
+            iconFillPaint.color = Color.parseColor("#FFD54F")
+            canvas.drawRoundRect(RectF(75.5f, 136f, 78.5f, 147.5f), 1f, 1f, iconFillPaint)
+            canvas.drawRoundRect(RectF(81.5f, 136f, 84.5f, 147.5f), 1f, 1f, iconFillPaint)
 
-            val dockRect = RectF(bodyRight - halfW, lowerTop, bodyRight, lowerBottom)
-            val dockPath = Path().apply {
-                addRoundRect(
-                    dockRect,
-                    floatArrayOf(
-                        innerCorner, innerCorner,
-                        innerCorner, innerCorner,
-                        outerCorner, outerCorner,
-                        innerCorner, innerCorner
-                    ),
-                    Path.Direction.CW
-                )
-            }
-            fillPaint.color = Color.parseColor("#0D1715")
-            canvas.drawPath(dockPath, fillPaint)
-            canvas.drawPath(dockPath, strokePaint)
+            iconStrokePaint.color = accentColor
+            canvas.drawPath(houseIconPath, iconStrokePaint)
 
-            // Pause Icon (Yellow Bars)
-            val pCx = pauseRect.centerX()
-            val pIconCy = lowerTop + (lowerBottom - lowerTop) * 0.35f
-            val barW = size * 0.014f
-            val barH = size * 0.044f
-            val barGap = size * 0.012f
-            fillPaint.color = Color.parseColor("#FFD54F")
-            canvas.drawRoundRect(
-                RectF(pCx - barGap / 2f - barW, pIconCy - barH / 2f, pCx - barGap / 2f, pIconCy + barH / 2f),
-                3f, 3f, fillPaint
-            )
-            canvas.drawRoundRect(
-                RectF(pCx + barGap / 2f, pIconCy - barH / 2f, pCx + barGap / 2f + barW, pIconCy + barH / 2f),
-                3f, 3f, fillPaint
-            )
+            subBtnTextPaint.textSize = 11.5f
+            canvas.drawText(labelPause, 80f, 162f, subBtnTextPaint)
+            canvas.drawText(labelDock, 160f, 162f, subBtnTextPaint)
 
-            // Pause Label
-            textPaint.textSize = size * 0.043f
-            textPaint.color = Color.WHITE
-            canvas.drawText(s.pause, pCx, lowerTop + (lowerBottom - lowerTop) * 0.78f, textPaint)
+            val pillRect = RectF(82f, 188f, 158f, 207f)
+            pillFillPaint.color = if (pressedZone == 4) Color.parseColor("#1B262C") else Color.parseColor("#0C1214")
+            pillStrokePaint.color = accentColor
+            canvas.drawRoundRect(pillRect, 9.5f, 9.5f, pillFillPaint)
+            canvas.drawRoundRect(pillRect, 9.5f, 9.5f, pillStrokePaint)
 
-            // Dock Icon (House Outline)
-            val dCx = dockRect.centerX()
-            val dIconCy = pIconCy
-            val houseR = size * 0.024f
-            val housePath = Path().apply {
-                moveTo(dCx, dIconCy - houseR)
-                lineTo(dCx + houseR, dIconCy - houseR * 0.1f)
-                lineTo(dCx + houseR * 0.75f, dIconCy - houseR * 0.1f)
-                lineTo(dCx + houseR * 0.75f, dIconCy + houseR * 0.85f)
-                lineTo(dCx - houseR * 0.75f, dIconCy + houseR * 0.85f)
-                lineTo(dCx - houseR * 0.75f, dIconCy - houseR * 0.1f)
-                lineTo(dCx - houseR, dIconCy - houseR * 0.1f)
-                close()
-            }
-            strokePaint.strokeWidth = size * 0.0075f
-            strokePaint.color = Color.parseColor("#4EEAC3")
-            canvas.drawPath(housePath, strokePaint)
+            pillDotPaint.color = accentColor
+            canvas.drawCircle(96f, 197.5f, 3.2f, pillDotPaint)
 
-            // Dock Label
-            textPaint.textSize = size * 0.043f
-            textPaint.color = Color.WHITE
-            canvas.drawText(s.dock, dCx, lowerTop + (lowerBottom - lowerTop) * 0.78f, textPaint)
+            pillTextPaint.textSize = 10.5f
+            canvas.drawText(statusText, 105f, 201f, pillTextPaint)
 
-            pauseHitRect.set(pauseRect.left - 6f, pauseRect.top - splitGap * 0.45f, pauseRect.right - splitGap * 0.3f, pauseRect.bottom + 8f)
-            dockHitRect.set(dockRect.left + splitGap * 0.3f, dockRect.top - splitGap * 0.45f, dockRect.right + 6f, dockRect.bottom + 8f)
+            bottomArcPaint.color = accentColor
+            canvas.drawArc(outerArcRect, 50f, 80f, false, bottomArcPaint)
 
-            // Side Brushes (> and <)
-            val brushY = cy + size * 0.015f
-            val brushOffset = bodyW / 2f + size * 0.055f
-            val brushSize = size * 0.026f
-            strokePaint.strokeWidth = size * 0.008f
-            strokePaint.strokeCap = Paint.Cap.ROUND
-            strokePaint.color = Color.parseColor("#80CBC4")
-
-            val leftBrush = Path().apply {
-                moveTo(cx - brushOffset - brushSize * 0.4f, brushY - brushSize * 0.65f)
-                lineTo(cx - brushOffset + brushSize * 0.45f, brushY)
-                lineTo(cx - brushOffset - brushSize * 0.4f, brushY + brushSize * 0.65f)
-            }
-            canvas.drawPath(leftBrush, strokePaint)
-
-            val rightBrush = Path().apply {
-                moveTo(cx + brushOffset + brushSize * 0.4f, brushY - brushSize * 0.65f)
-                lineTo(cx + brushOffset - brushSize * 0.45f, brushY)
-                lineTo(cx + brushOffset + brushSize * 0.4f, brushY + brushSize * 0.65f)
-            }
-            canvas.drawPath(rightBrush, strokePaint)
-
-            // Bottom Status Pill
-            val statusText = when (connState) {
-                ConnState.ONLINE -> s.online
-                ConnState.SLEEP -> s.sleep
-                ConnState.OFFLINE -> s.offline
-            }
-            textPaint.textSize = size * 0.042f
-            val statusTextW = textPaint.measureText(statusText)
-            val dotR = size * 0.013f
-            val pillW = (statusTextW + dotR * 2f + size * 0.095f).coerceAtLeast(size * 0.30f)
-            val pillH = size * 0.082f
-            val pillTop = cy + size * 0.258f
-            val pillRect = RectF(cx - pillW / 2f, pillTop, cx + pillW / 2f, pillTop + pillH)
-
-            fillPaint.color = Color.parseColor("#0D1A17")
-            canvas.drawRoundRect(pillRect, pillH / 2f, pillH / 2f, fillPaint)
-            strokePaint.strokeWidth = size * 0.006f
-            strokePaint.color = accentColor
-            canvas.drawRoundRect(pillRect, pillH / 2f, pillH / 2f, strokePaint)
-
-            val contentW = dotR * 2f + size * 0.024f + statusTextW
-            val contentStartX = cx - contentW / 2f
-            fillPaint.color = accentColor
-            canvas.drawCircle(contentStartX + dotR, pillRect.centerY(), dotR, fillPaint)
-
-            textPaint.color = Color.WHITE
-            val textBaseline = pillRect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f
-            canvas.drawText(statusText, contentStartX + dotR * 2f + size * 0.024f + statusTextW / 2f, textBaseline, textPaint)
-
-            statusHitRect.set(pillRect.left - 16f, pillRect.top - 10f, pillRect.right + 16f, pillRect.bottom + 18f)
+            canvas.restore()
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            if (event.action == MotionEvent.ACTION_UP) {
-                val now = System.currentTimeMillis()
-                if (now - lastTouchTime < 450L) return true
-                lastTouchTime = now
+            val minDim = minOf(width, height).toFloat()
+            val scale = minDim / 240f
+            val dx = (width - 240f * scale) / 2f
+            val dy = (height - 240f * scale) / 2f
 
-                val x = event.x
-                val y = event.y
-                when {
-                    startHitRect.contains(x, y) -> {
-                        sendCommand("start")
-                        return true
+            val vx = (event.x - dx) / scale
+            val vy = (event.y - dy) / scale
+
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    pressedZone = detectZone(vx, vy)
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val zone = detectZone(vx, vy)
+                    if (zone != 0 && zone == pressedZone) {
+                        when (zone) {
+                            1 -> onStartClick?.invoke()
+                            2 -> onPauseClick?.invoke()
+                            3 -> onDockClick?.invoke()
+                            4 -> onStatusPillClick?.invoke()
+                        }
                     }
-                    pauseHitRect.contains(x, y) -> {
-                        sendCommand("pause")
-                        return true
-                    }
-                    dockHitRect.contains(x, y) -> {
-                        sendCommand("dock")
-                        return true
-                    }
-                    statusHitRect.contains(x, y) -> {
-                        showSettingsDialog()
-                        return true
-                    }
+                    pressedZone = 0
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    pressedZone = 0
+                    invalidate()
+                    return true
                 }
             }
-            return true
+            return super.onTouchEvent(event)
+        }
+
+        private fun detectZone(x: Float, y: Float): Int {
+            if (x in 65f..175f && y in 182f..235f) return 4
+            if (x in 34f..206f && y in 50f..115f) return 1
+            if (x in 34f..117f && y in 119f..178f) return 2
+            if (x in 123f..206f && y in 119f..178f) return 3
+            return 0
         }
     }
 }
