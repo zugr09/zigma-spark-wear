@@ -4,9 +4,15 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -15,16 +21,9 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.webkit.CookieManager
-import android.webkit.HttpAuthHandler
-import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -34,24 +33,28 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import org.json.JSONObject
+import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.io.PrintWriter
+import java.io.StringWriter
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Socket
 import java.net.URL
-import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.cos
+import kotlin.math.sin
 
 class MainActivity : Activity() {
 
     private lateinit var prefs: SharedPreferences
-    private lateinit var rootLayout: FrameLayout
-    private lateinit var uiWebView: WebView
-    private lateinit var robotWebView: WebView
+    private lateinit var watchView: RobotWatchView
 
     private lateinit var overlayLayout: LinearLayout
     private lateinit var progressBar: ProgressBar
@@ -60,7 +63,11 @@ class MainActivity : Activity() {
     private lateinit var retryButton: TextView
     private lateinit var manualButton: TextView
 
-    private var modalScroll: ScrollView? = null
+    private lateinit var settingsOverlay: ScrollView
+    private lateinit var settingsContainer: LinearLayout
+
+    private lateinit var crashOverlay: ScrollView
+    private lateinit var crashText: TextView
 
     private val handler = Handler(Looper.getMainLooper())
     private var poller: Runnable? = null
@@ -69,7 +76,13 @@ class MainActivity : Activity() {
     private var currentBattery = 100
     private var currentStatus = "wait"
 
+    companion object {
+        private const val GITHUB_REPO = "zugr09/zigma-spark-wear"
+        private const val CURRENT_VERSION = "v1.0.2"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        setupGlobalCrashHandler()
         super.onCreate(savedInstanceState)
 
         try {
@@ -80,7 +93,7 @@ class MainActivity : Activity() {
 
         prefs = getSharedPreferences("zigma_wear_prefs", Context.MODE_PRIVATE)
 
-        rootLayout = FrameLayout(this).apply {
+        val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -88,79 +101,21 @@ class MainActivity : Activity() {
             )
         }
 
-        robotWebView = WebView(this).apply {
-            layoutParams = FrameLayout.LayoutParams(1, 1)
-            alpha = 0f
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.databaseEnabled = true
-            settings.cacheMode = WebSettings.LOAD_NO_CACHE
-            try {
-                CookieManager.getInstance().setAcceptCookie(true)
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-            } catch (_: Exception) {}
-            webChromeClient = WebChromeClient()
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
-                    injectAutoLoginAndWatchers()
-                }
-
-                override fun onReceivedError(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                    error: android.webkit.WebResourceError?
-                ) {
-                    super.onReceivedError(view, request, error)
-                    if (request?.isForMainFrame == true) {
-                        currentStatus = "offline"
-                        pushStateToWatchUi()
-                    }
-                }
-
-                override fun onReceivedHttpAuthRequest(
-                    view: WebView?,
-                    handler: HttpAuthHandler?,
-                    host: String?,
-                    realm: String?
-                ) {
-                    if (handler == null) return
-                    val u = prefs.getString("proxy_user", "") ?: ""
-                    val p = prefs.getString("proxy_pass", "") ?: ""
-                    if (u.isNotEmpty() && p.isNotEmpty() && handler.useHttpAuthUsernamePassword()) {
-                        handler.proceed(u, p)
-                    } else {
-                        handler.cancel()
-                    }
-                }
-            }
-        }
-        rootLayout.addView(robotWebView)
-
-        uiWebView = WebView(this).apply {
-            setBackgroundColor(Color.BLACK)
+        watchView = RobotWatchView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            addJavascriptInterface(WearBridge(), "WearBridge")
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
-                    pushStateToWatchUi()
-                }
-            }
-            loadUrl("file:///android_asset/watch_ui.html")
+            onActionClick = { cmd -> sendRobotCommand(cmd) }
+            onStatusClick = { openSettingsPanel() }
         }
-        rootLayout.addView(uiWebView)
+        root.addView(watchView)
 
         overlayLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setBackgroundColor(Color.BLACK)
-            setPadding(48, 40, 48, 40)
+            setPadding(44, 36, 44, 36)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -168,7 +123,9 @@ class MainActivity : Activity() {
         }
 
         progressBar = ProgressBar(this).apply {
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#22E58B"))
+            try {
+                indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#22E58B"))
+            } catch (_: Exception) {}
         }
 
         overlayTitle = TextView(this).apply {
@@ -177,7 +134,7 @@ class MainActivity : Activity() {
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(0, 14, 0, 6)
+            setPadding(0, 16, 0, 6)
         }
 
         overlaySubtitle = TextView(this).apply {
@@ -187,18 +144,29 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
 
-        retryButton = makePillButton("Повторить", "#22E58B", Color.BLACK).apply {
+        retryButton = TextView(this).apply {
+            text = "Повторить"
+            setTextColor(Color.BLACK)
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setBackgroundColor(Color.parseColor("#22E58B"))
+            setPadding(32, 14, 32, 14)
             visibility = View.GONE
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
-            lp.topMargin = 16
+            lp.topMargin = 18
             layoutParams = lp
             setOnClickListener { startDiscovery() }
         }
 
-        manualButton = makePillButton("Ввести IP / домен", "#1A221E", Color.WHITE).apply {
+        manualButton = TextView(this).apply {
+            text = "Ввести IP / домен"
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            setBackgroundColor(Color.parseColor("#181C1A"))
+            setPadding(28, 12, 28, 12)
             visibility = View.GONE
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -206,7 +174,7 @@ class MainActivity : Activity() {
             )
             lp.topMargin = 10
             layoutParams = lp
-            setOnClickListener { showManualScreen() }
+            setOnClickListener { openSettingsPanel() }
         }
 
         overlayLayout.addView(progressBar)
@@ -214,114 +182,83 @@ class MainActivity : Activity() {
         overlayLayout.addView(overlaySubtitle)
         overlayLayout.addView(retryButton)
         overlayLayout.addView(manualButton)
-        rootLayout.addView(overlayLayout)
+        root.addView(overlayLayout)
 
-        setContentView(rootLayout)
-        startDiscovery()
-    }
-
-    private fun makePillButton(label: String, bgHex: String, textColor: Int): TextView {
-        val bg = GradientDrawable().apply {
-            setColor(Color.parseColor(bgHex))
-            cornerRadius = 999f
-        }
-        return TextView(this).apply {
-            text = label
-            setTextColor(textColor)
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            background = bg
-            setPadding(32, 16, 32, 16)
-        }
-    }
-
-    private fun closeModalScreen() {
-        modalScroll?.let {
-            rootLayout.removeView(it)
-            modalScroll = null
-        }
-    }
-
-    private fun openModalScreen(content: LinearLayout) {
-        closeModalScreen()
-        val scroll = ScrollView(this).apply {
+        settingsOverlay = ScrollView(this).apply {
             setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
-            isFillViewport = true
-            addView(content)
         }
-        modalScroll = scroll
-        rootLayout.addView(scroll)
+        settingsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(Color.BLACK)
+            setPadding(42, 46, 42, 54)
+        }
+        settingsOverlay.addView(settingsContainer)
+        root.addView(settingsOverlay)
+
+        crashOverlay = ScrollView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        crashText = TextView(this).apply {
+            setTextColor(Color.parseColor("#FF5252"))
+            textSize = 11f
+            setPadding(36, 44, 36, 44)
+        }
+        crashOverlay.addView(crashText)
+        root.addView(crashOverlay)
+
+        setContentView(root)
+        startDiscovery()
     }
 
-    inner class WearBridge {
-        @JavascriptInterface
-        fun sendCommand(cmd: String) {
-            runOnUiThread {
-                executeRobotCommand(cmd)
-            }
-        }
-
-        @JavascriptInterface
-        fun openSettings() {
-            runOnUiThread {
-                showManualScreen()
-            }
-        }
-    }
-
-    private fun executeRobotCommand(cmd: String) {
-        val keywords = when (cmd) {
-            "start" -> "['начать сухую уборку', 'начать уборку', 'уборка', 'start', 'clean']"
-            "pause" -> "['пауза', 'pause', 'стоп', 'stop']"
-            "dock" -> "['на базу', 'базу', 'dock', 'home', 'charge']"
-            else -> "[]"
-        }
-        val label = when (cmd) {
-            "start" -> "Старт"
-            "pause" -> "Пауза"
-            "dock" -> "На базу"
-            else -> cmd
-        }
-
-        val js = """
-            (function(){
-                const keys = $keywords;
-                const btns = Array.from(document.querySelectorAll('button, [role="button"]'));
-                for (const k of keys) {
-                    const found = btns.find(b => (b.innerText || b.textContent || '').trim().toLowerCase().includes(k));
-                    if (found && !found.disabled) {
-                        found.click();
-                        return 'ok';
-                    }
+    private fun setupGlobalCrashHandler() {
+        val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                val sw = StringWriter()
+                throwable.printStackTrace(PrintWriter(sw))
+                val trace = sw.toString().take(800)
+                runOnUiThread {
+                    crashText.text = "Ошибка запуска:\n$trace"
+                    crashOverlay.visibility = View.VISIBLE
                 }
-                return 'not_found';
-            })();
-        """.trimIndent()
-
-        robotWebView.evaluateJavascript(js) { res ->
-            if (res?.contains("ok") == true) {
-                Toast.makeText(this, label, Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this, "$label: ожидание связи", Toast.LENGTH_SHORT).show()
+                Thread.sleep(3000)
+            } catch (_: Exception) {
+                defaultHandler?.uncaughtException(thread, throwable)
             }
+        }
+    }
+
+    private fun buildBaseUrl(raw: String): String {
+        val clean = raw.trim().trimEnd('/')
+        return when {
+            clean.startsWith("http://") || clean.startsWith("https://") -> clean
+            clean.any { it.isLetter() } -> "https://$clean"
+            clean.contains(":") -> "http://$clean"
+            else -> "http://$clean:8765"
         }
     }
 
     private fun startDiscovery() {
         if (!isScanning.compareAndSet(false, true)) return
 
-        closeModalScreen()
+        settingsOverlay.visibility = View.GONE
         overlayLayout.visibility = View.VISIBLE
         progressBar.visibility = View.VISIBLE
         retryButton.visibility = View.GONE
         manualButton.visibility = View.GONE
         overlayTitle.text = "Подключение..."
-        overlaySubtitle.text = "Проверяем сохранённый адрес"
+        overlaySubtitle.text = "Проверяем адрес"
 
         val savedIp = prefs.getString("saved_ip", null)
 
@@ -335,7 +272,7 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         isScanning.set(false)
                         overlayLayout.visibility = View.GONE
-                        robotWebView.loadUrl(buildTargetUrl(savedIp))
+                        startPolling()
                     }
                     executor.shutdownNow()
                     return@Thread
@@ -343,7 +280,7 @@ class MainActivity : Activity() {
 
                 val subnet = detectLocalSubnet() ?: "192.168.1"
                 runOnUiThread {
-                    overlaySubtitle.text = "Сканируем $subnet.1–254 (8765)"
+                    overlaySubtitle.text = "Сканируем $subnet.1–254"
                 }
 
                 for (i in 1..254) {
@@ -381,14 +318,7 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (_: Exception) {
-                runOnUiThread {
-                    isScanning.set(false)
-                    progressBar.visibility = View.GONE
-                    overlayTitle.text = "Ошибка поиска"
-                    overlaySubtitle.text = "Введите адрес вручную"
-                    retryButton.visibility = View.VISIBLE
-                    manualButton.visibility = View.VISIBLE
-                }
+                isScanning.set(false)
             } finally {
                 isScanning.set(false)
             }
@@ -400,89 +330,76 @@ class MainActivity : Activity() {
         val savedPass = prefs.getString("saved_pass", "") ?: ""
         overlayLayout.visibility = View.GONE
         if (savedPass.isBlank()) {
-            showPasswordScreen(ip)
+            openPasswordSetupPanel(ip)
         } else {
-            robotWebView.loadUrl("http://$ip:8765/")
+            startPolling()
         }
     }
 
-    private fun showPasswordScreen(ip: String) {
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setBackgroundColor(Color.BLACK)
-            setPadding(52, 48, 52, 60)
-        }
+    private fun openPasswordSetupPanel(ip: String) {
+        settingsContainer.removeAllViews()
 
         val title = TextView(this).apply {
             text = "Найден $ip"
             setTextColor(Color.parseColor("#22E58B"))
-            textSize = 15f
+            textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 8)
         }
 
         val sub = TextView(this).apply {
             text = "Введите ключ доступа
-(или нажмите Пропустить)"
+(если пароль не задан — нажмите Войти)"
             setTextColor(Color.parseColor("#9AA0A6"))
             textSize = 11f
             gravity = Gravity.CENTER
-            setPadding(0, 6, 0, 14)
-        }
-
-        val inputBg = GradientDrawable().apply {
-            setColor(Color.parseColor("#161A18"))
-            cornerRadius = 24f
+            setPadding(0, 0, 0, 14)
         }
 
         val passInput = EditText(this).apply {
-            hint = "Пароль от панели"
+            hint = "Ключ / пароль"
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#666666"))
-            background = inputBg
-            setPadding(24, 18, 24, 18)
+            setHintTextColor(Color.parseColor("#777777"))
+            setBackgroundColor(Color.parseColor("#161A18"))
+            setPadding(22, 18, 22, 18)
             textSize = 13f
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            layoutParams = LinearLayout.LayoutParams(
+        }
+
+        val saveBtn = TextView(this).apply {
+            text = "Войти"
+            setTextColor(Color.BLACK)
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#22E58B"))
+            setPadding(24, 16, 24, 16)
+            val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
-        }
-
-        val loginBtn = makePillButton("Войти", "#22E58B", Color.BLACK).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 14 }
+            lp.topMargin = 16
+            layoutParams = lp
             setOnClickListener {
                 val pwd = passInput.text.toString().trim()
-                if (pwd.isNotEmpty()) prefs.edit().putString("saved_pass", pwd).apply()
-                closeModalScreen()
-                robotWebView.loadUrl("http://$ip:8765/")
+                prefs.edit().putString("saved_pass", pwd).apply()
+                settingsOverlay.visibility = View.GONE
+                startPolling()
             }
         }
 
-        val skipBtn = makePillButton("Пропустить", "#1A221E", Color.WHITE).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 10 }
-            setOnClickListener {
-                closeModalScreen()
-                robotWebView.loadUrl("http://$ip:8765/")
-            }
-        }
-
-        container.addView(title)
-        container.addView(sub)
-        container.addView(passInput)
-        container.addView(loginBtn)
-        container.addView(skipBtn)
-        openModalScreen(container)
+        settingsContainer.addView(title)
+        settingsContainer.addView(sub)
+        settingsContainer.addView(passInput)
+        settingsContainer.addView(saveBtn)
+        settingsOverlay.visibility = View.VISIBLE
+        settingsOverlay.scrollTo(0, 0)
     }
 
-    private fun showManualScreen() {
+    private fun openSettingsPanel() {
+        settingsContainer.removeAllViews()
+
         val savedAddr = prefs.getString("saved_ip", "") ?: ""
         val displayAddr = when {
             savedAddr.isBlank() -> "Не задан"
@@ -490,194 +407,362 @@ class MainActivity : Activity() {
             else -> "$savedAddr:8765"
         }
 
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setBackgroundColor(Color.BLACK)
-            setPadding(52, 46, 52, 70)
+        val header = TextView(this).apply {
+            text = "Настройки ($CURRENT_VERSION)"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 6)
         }
 
         val currentLabel = TextView(this).apply {
-            text = "Текущий адрес:
-$displayAddr"
+            text = "Адрес: $displayAddr"
             setTextColor(Color.parseColor("#22E58B"))
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
+            textSize = 11f
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 14)
-        }
-
-        val inputBg1 = GradientDrawable().apply {
-            setColor(Color.parseColor("#161A18"))
-            cornerRadius = 22f
-        }
-        val inputBg2 = GradientDrawable().apply {
-            setColor(Color.parseColor("#161A18"))
-            cornerRadius = 22f
+            setPadding(0, 0, 0, 12)
         }
 
         val ipInput = EditText(this).apply {
-            hint = "IP или домен (192.168.1.50)"
+            hint = "IP или домен (10.10.0.56)"
             setText(savedAddr)
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#666666"))
-            background = inputBg1
-            setPadding(22, 16, 22, 16)
+            setBackgroundColor(Color.parseColor("#161A18"))
+            setPadding(20, 16, 20, 16)
             textSize = 12f
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
         }
 
         val passInput = EditText(this).apply {
-            hint = "Пароль доступа"
+            hint = "Ключ доступа (Bearer)"
             setText(prefs.getString("saved_pass", ""))
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#666666"))
-            background = inputBg2
-            setPadding(22, 16, 22, 16)
+            setBackgroundColor(Color.parseColor("#161A18"))
+            setPadding(20, 16, 20, 16)
             textSize = 12f
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            layoutParams = LinearLayout.LayoutParams(
+            val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 10 }
+            )
+            lp.topMargin = 10
+            layoutParams = lp
         }
 
-        val saveBtn = makePillButton("Сохранить", "#22E58B", Color.BLACK).apply {
-            layoutParams = LinearLayout.LayoutParams(
+        val saveBtn = TextView(this).apply {
+            text = "Сохранить"
+            setTextColor(Color.BLACK)
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#22E58B"))
+            setPadding(20, 16, 20, 16)
+            val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 14 }
+            )
+            lp.topMargin = 14
+            layoutParams = lp
             setOnClickListener {
                 val rawAddr = ipInput.text.toString().trim().trimEnd('/')
                 val newPass = passInput.text.toString().trim()
                 prefs.edit().putString("saved_ip", rawAddr).putString("saved_pass", newPass).apply()
-                closeModalScreen()
+                settingsOverlay.visibility = View.GONE
                 if (rawAddr.isNotEmpty()) {
                     overlayLayout.visibility = View.GONE
-                    robotWebView.loadUrl(buildTargetUrl(rawAddr))
+                    startPolling()
                 }
             }
         }
 
-        val scanBtn = makePillButton("🔍 Поиск по Wi-Fi (8765)", "#13241D", Color.parseColor("#22E58B")).apply {
-            layoutParams = LinearLayout.LayoutParams(
+        val scanBtn = TextView(this).apply {
+            text = "🔍 Автопоиск (8765)"
+            setTextColor(Color.parseColor("#22E58B"))
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#13241D"))
+            setPadding(20, 15, 20, 15)
+            val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 10 }
+            )
+            lp.topMargin = 10
+            layoutParams = lp
             setOnClickListener {
                 val pwd = passInput.text.toString().trim()
-                if (pwd.isNotEmpty()) prefs.edit().putString("saved_pass", pwd).apply()
-                prefs.edit().remove("saved_ip").apply()
+                prefs.edit().putString("saved_pass", pwd).remove("saved_ip").apply()
+                settingsOverlay.visibility = View.GONE
                 startDiscovery()
             }
         }
 
-        val updateBtn = makePillButton("🔄 Проверить обновление", "#161B22", Color.parseColor("#60A5FA")).apply {
-            layoutParams = LinearLayout.LayoutParams(
+        val updateStatusText = TextView(this).apply {
+            text = ""
+            setTextColor(Color.parseColor("#FACC15"))
+            textSize = 11f
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setPadding(0, 8, 0, 2)
+        }
+
+        val updateBtn = TextView(this).apply {
+            text = "🔄 Обновить с GitHub"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#1E242B"))
+            setPadding(20, 15, 20, 15)
+            val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 10 }
+            )
+            lp.topMargin = 10
+            layoutParams = lp
+        }
+        updateBtn.setOnClickListener {
+            checkAndInstallUpdate(updateBtn, updateStatusText)
+        }
+
+        val closeBtn = TextView(this).apply {
+            text = "Закрыть"
+            setTextColor(Color.parseColor("#9AA0A6"))
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#141414"))
+            setPadding(20, 14, 20, 14)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.topMargin = 10
+            layoutParams = lp
             setOnClickListener {
-                checkForGithubUpdates(this)
+                settingsOverlay.visibility = View.GONE
             }
         }
 
-        val closeBtn = makePillButton("Закрыть", "#1A1A1A", Color.parseColor("#AAAAAA")).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 10 }
-            setOnClickListener { closeModalScreen() }
-        }
+        settingsContainer.addView(header)
+        settingsContainer.addView(currentLabel)
+        settingsContainer.addView(ipInput)
+        settingsContainer.addView(passInput)
+        settingsContainer.addView(saveBtn)
+        settingsContainer.addView(scanBtn)
+        settingsContainer.addView(updateBtn)
+        settingsContainer.addView(updateStatusText)
+        settingsContainer.addView(closeBtn)
 
-        val verText = TextView(this).apply {
-            val verName = try {
-                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.1"
-            } catch (_: Exception) { "1.0.1" }
-            text = "Zigma Spark Wear v$verName"
-            setTextColor(Color.parseColor("#555555"))
-            textSize = 10f
-            gravity = Gravity.CENTER
-            setPadding(0, 14, 0, 0)
-        }
-
-        container.addView(currentLabel)
-        container.addView(ipInput)
-        container.addView(passInput)
-        container.addView(saveBtn)
-        container.addView(scanBtn)
-        container.addView(updateBtn)
-        container.addView(closeBtn)
-        container.addView(verText)
-        openModalScreen(container)
+        settingsOverlay.visibility = View.VISIBLE
+        settingsOverlay.scrollTo(0, 0)
     }
 
-    private fun checkForGithubUpdates(btn: TextView) {
-        btn.isEnabled = false
-        btn.text = "⏳ Проверка GitHub..."
+    private fun startPolling() {
+        if (poller != null) return
+        poller = object : Runnable {
+            override fun run() {
+                fetchRobotStatus()
+                handler.postDelayed(this, 1800)
+            }
+        }
+        handler.post(poller!!)
+    }
+
+    private fun stopPolling() {
+        poller?.let { handler.removeCallbacks(it) }
+        poller = null
+    }
+
+    private fun fetchRobotStatus() {
+        val rawAddr = prefs.getString("saved_ip", "") ?: ""
+        if (rawAddr.isBlank()) return
+        val baseUrl = buildBaseUrl(rawAddr)
+        val token = prefs.getString("saved_pass", "") ?: ""
 
         Thread {
             try {
-                val apiUrl = URL("https://api.github.com/repos/zugr09/zigma-spark-wear/releases/latest")
+                val url = URL("$baseUrl/api/status")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 2000
+                    readTimeout = 2000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("X-Zigma-Request", "1")
+                    if (token.isNotEmpty()) {
+                        setRequestProperty("Authorization", "Bearer $token")
+                    }
+                }
+                val code = conn.responseCode
+                if (code == 200) {
+                    val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+                    val json = JSONObject(body)
+
+                    val bat = extractBatteryPercent(json)
+                    val state = extractLinkAndSleepState(json)
+
+                    runOnUiThread {
+                        if (bat in 0..100) currentBattery = bat
+                        currentStatus = state
+                        watchView.updateState(currentBattery, currentStatus)
+                    }
+                } else {
+                    runOnUiThread {
+                        currentStatus = "offline"
+                        watchView.updateState(currentBattery, currentStatus)
+                    }
+                }
+                conn.disconnect()
+            } catch (_: Exception) {
+                runOnUiThread {
+                    currentStatus = "offline"
+                    watchView.updateState(currentBattery, currentStatus)
+                }
+            }
+        }.start()
+    }
+
+    private fun extractBatteryPercent(json: JSONObject): Int {
+        val keys = listOf("battery", "battery_percent", "battery_level", "soc", "charge")
+        for (k in keys) {
+            if (json.has(k)) {
+                val v = json.optInt(k, -1)
+                if (v in 0..100) return v
+            }
+        }
+        val nested = json.optJSONObject("telemetry") ?: json.optJSONObject("status") ?: json.optJSONObject("robot")
+        if (nested != null) {
+            for (k in keys) {
+                if (nested.has(k)) {
+                    val v = nested.optInt(k, -1)
+                    if (v in 0..100) return v
+                }
+            }
+        }
+        val m = Regex(""(?:battery|battery_percent|soc)"\s*:\s*(\d{1,3})").find(json.toString())
+        return m?.groupValues?.get(1)?.toIntOrNull() ?: -1
+    }
+
+    private fun extractLinkAndSleepState(json: JSONObject): String {
+        val src = json.optString("working_status_source", "")
+        val work = json.optString("working_status", "").lowercase()
+        val coreActive = json.optBoolean("core_active", true)
+        if (!coreActive) return "offline"
+        if (src.contains("cache") || work == "sleep" || work == "sleeping" || work == "standby") {
+            return "sleep"
+        }
+        return "online"
+    }
+
+    private fun sendRobotCommand(cmd: String) {
+        val rawAddr = prefs.getString("saved_ip", "") ?: ""
+        if (rawAddr.isBlank()) {
+            openSettingsPanel()
+            return
+        }
+        val baseUrl = buildBaseUrl(rawAddr)
+        val token = prefs.getString("saved_pass", "") ?: ""
+
+        val payloadJson = when (cmd) {
+            "start" -> """{"action":"clean","fan_power":2}"""
+            "pause" -> """{"action":"pause"}"""
+            "dock" -> """{"action":"home"}"""
+            else -> return
+        }
+        val label = when (cmd) {
+            "start" -> "Старт"
+            "pause" -> "Пауза"
+            "dock" -> "На базу"
+            else -> cmd
+        }
+
+        Thread {
+            try {
+                val url = URL("$baseUrl/api/commands")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 2500
+                    readTimeout = 2500
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "*/*")
+                    setRequestProperty("X-Zigma-Request", "1")
+                    if (token.isNotEmpty()) {
+                        setRequestProperty("Authorization", "Bearer $token")
+                    }
+                }
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use {
+                    it.write(payloadJson)
+                    it.flush()
+                }
+                val code = conn.responseCode
+                conn.disconnect()
+
+                runOnUiThread {
+                    if (code in 200..299) {
+                        Toast.makeText(this, "$label ✓", Toast.LENGTH_SHORT).show()
+                        handler.postDelayed({ fetchRobotStatus() }, 400)
+                    } else if (code == 401 || code == 403) {
+                        Toast.makeText(this, "Неверный ключ доступа", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "Ошибка команды ($code)", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (_: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "$label: нет связи", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun checkAndInstallUpdate(btn: TextView, statusView: TextView) {
+        btn.isEnabled = false
+        statusView.visibility = View.VISIBLE
+        statusView.setTextColor(Color.parseColor("#FACC15"))
+        statusView.text = "Проверяем релизы GitHub..."
+
+        Thread {
+            try {
+                val apiUrl = URL("https://api.github.com/repos/$GITHUB_REPO/releases")
                 val conn = (apiUrl.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "ZigmaSparkWear")
                     connectTimeout = 8000
                     readTimeout = 8000
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "ZigmaSparkWear")
                 }
 
-                if (conn.responseCode != 200) {
+                val code = conn.responseCode
+                if (code != 200) {
                     runOnUiThread {
                         btn.isEnabled = true
-                        btn.text = "🔄 Проверить обновление"
-                        Toast.makeText(this, "Релизы пока не найдены (${conn.responseCode})", Toast.LENGTH_SHORT).show()
+                        statusView.setTextColor(Color.parseColor("#FF5252"))
+                        statusView.text = "Ошибка GitHub ($code)"
                     }
                     return@Thread
                 }
 
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val json = JSONObject(body)
-                val tagName = json.optString("tag_name", "").removePrefix("v")
-                val assets = json.optJSONArray("assets")
-                var apkUrl = ""
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val item = assets.getJSONObject(i)
-                        val name = item.optString("name", "")
-                        if (name.endsWith(".apk")) {
-                            apkUrl = item.optString("browser_download_url", "")
-                            break
-                        }
-                    }
-                }
+                val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+                val tagMatch = Regex(""tag_name"\s*:\s*"([^"]+)"").find(body)
+                val apkMatch = Regex(""browser_download_url"\s*:\s*"([^"]+\.apk)"").find(body)
 
-                val currentVer = try {
-                    packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.1"
-                } catch (_: Exception) { "1.0.1" }
+                val latestTag = tagMatch?.groupValues?.get(1) ?: ""
+                val apkUrl = apkMatch?.groupValues?.get(1) ?: ""
 
                 if (apkUrl.isEmpty()) {
                     runOnUiThread {
                         btn.isEnabled = true
-                        btn.text = "🔄 Проверить обновление"
-                        Toast.makeText(this, "APK в релизе не найден", Toast.LENGTH_SHORT).show()
-                    }
-                    return@Thread
-                }
-
-                if (tagName == currentVer) {
-                    runOnUiThread {
-                        btn.isEnabled = true
-                        btn.text = "✅ Актуальная версия ($currentVer)"
+                        statusView.setTextColor(Color.parseColor("#9AA0A6"))
+                        statusView.text = "APK в релизах не найден"
                     }
                     return@Thread
                 }
 
                 runOnUiThread {
-                    btn.text = "⬇️ Скачиваем v$tagName..."
+                    statusView.setTextColor(Color.parseColor("#22E58B"))
+                    statusView.text = "Скачиваем $latestTag..."
                 }
 
                 val apkFile = File(cacheDir, "zigma-spark-wear-update.apk")
@@ -685,26 +770,31 @@ $displayAddr"
 
                 val dlConn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
                     instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "ZigmaSparkWear")
                     connectTimeout = 15000
                     readTimeout = 20000
+                    setRequestProperty("User-Agent", "ZigmaSparkWear")
                 }
+
                 dlConn.inputStream.use { input ->
                     FileOutputStream(apkFile).use { output ->
-                        input.copyTo(output)
+                        val buf = ByteArray(8192)
+                        var len: Int
+                        while (input.read(buf).also { len = it } != -1) {
+                            output.write(buf, 0, len)
+                        }
                     }
                 }
 
                 runOnUiThread {
                     btn.isEnabled = true
-                    btn.text = "📲 Установить v$tagName"
+                    statusView.text = "Запуск установки..."
                     installApkFile(apkFile)
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 runOnUiThread {
                     btn.isEnabled = true
-                    btn.text = "🔄 Проверить обновление"
-                    Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_SHORT).show()
+                    statusView.setTextColor(Color.parseColor("#FF5252"))
+                    statusView.text = "Нет сети / ошибка загрузки"
                 }
             }
         }.start()
@@ -713,7 +803,7 @@ $displayAddr"
     private fun installApkFile(apkFile: File) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
-                Toast.makeText(this, "Разрешите установку для Zigma Spark Wear", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Разрешите установку для Zigma Wear", Toast.LENGTH_LONG).show()
                 val permIntent = Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:$packageName")
@@ -722,133 +812,20 @@ $displayAddr"
                 return
             }
 
-            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+            val apkUri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                apkFile
+            )
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             startActivity(intent)
-        } catch (e: Exception) {
-            Toast.makeText(this, "Ошибка запуска установщика: ${e.message}", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Не удалось открыть установщик", Toast.LENGTH_SHORT).show()
         }
-    }
-
-    private fun buildTargetUrl(addr: String): String {
-        val clean = addr.trim().trimEnd('/')
-        return when {
-            clean.startsWith("http://") || clean.startsWith("https://") -> "$clean/"
-            clean.any { it.isLetter() } -> "https://$clean/"
-            clean.contains(":") -> "http://$clean/"
-            else -> "http://$clean:8765/"
-        }
-    }
-
-    private fun injectAutoLoginAndWatchers() {
-        val savedPass = prefs.getString("saved_pass", "") ?: ""
-        val escapedPass = savedPass.replace("\\", "\\\\").replace("'", "\\'")
-        val sysLang = Locale.getDefault().language.lowercase()
-        val targetLang = if (sysLang in listOf("ru", "en", "es", "de")) sysLang else "en"
-
-        val js = """
-            (function(){
-                const pass = '$escapedPass';
-                const targetLang = '$targetLang';
-                try {
-                    const currentLang = localStorage.getItem('zigma-language');
-                    if (!currentLang && targetLang !== 'en') {
-                        localStorage.setItem('zigma-language', targetLang);
-                        location.reload();
-                        return;
-                    }
-                } catch (e) {}
-
-                window._zigmaTick = () => {
-                    const dialog = document.getElementById('access-dialog');
-                    const pwdInput = document.getElementById('access-key') || document.querySelector('input[type="password"]');
-                    const form = document.getElementById('access-form');
-                    if (pwdInput && pass.length > 0 && (!dialog || dialog.hasAttribute('open'))) {
-                        if (pwdInput.value !== pass) {
-                            pwdInput.value = pass;
-                            pwdInput.dispatchEvent(new Event('input', { bubbles: true }));
-                            pwdInput.dispatchEvent(new Event('change', { bubbles: true }));
-                            setTimeout(() => {
-                                if (form && typeof form.requestSubmit === 'function') {
-                                    form.requestSubmit();
-                                } else {
-                                    const btn = (form || dialog || document).querySelector('button[type="submit"], button');
-                                    if (btn) btn.click();
-                                }
-                            }, 150);
-                        }
-                    }
-
-                    const sTxt = (document.body ? document.body.innerText : '').toLowerCase();
-                    if (!navigator.onLine || sTxt.includes('нет свежих данных') || sTxt.includes('no fresh data') || sTxt.includes('offline') || sTxt.includes('не в сети')) {
-                        window._zigmaLinkState = 'offline';
-                    } else if (sTxt.includes('устаревш') || sTxt.includes('кэш') || sTxt.includes('stale') || sTxt.includes('cached') || sTxt.includes('old')) {
-                        window._zigmaLinkState = 'sleep';
-                    } else {
-                        window._zigmaLinkState = 'online';
-                    }
-
-                    let bat = -1;
-                    const stats = Array.from(document.querySelectorAll('.stat'));
-                    for (const st of stats) {
-                        const t = (st.innerText || '').toLowerCase();
-                        if (t.includes('батарея') || t.includes('battery') || t.includes('batería') || t.includes('akku')) {
-                            const m = (st.innerText || '').match(/(\d{1,3})\s*%/);
-                            if (m) { bat = parseInt(m[1], 10); break; }
-                        }
-                    }
-                    if (bat < 0) {
-                        const mBody = (document.body ? document.body.innerText : '').match(/(?:Батарея|Battery)[^\d]{0,15}(\d{1,3})\s*%/i);
-                        if (mBody) bat = parseInt(mBody[1], 10);
-                    }
-                    window._zigmaBattery = bat;
-                };
-
-                window._zigmaTick();
-                if (!window._zigmaInterval) {
-                    window._zigmaInterval = setInterval(window._zigmaTick, 1200);
-                }
-            })();
-        """.trimIndent()
-
-        robotWebView.evaluateJavascript(js, null)
-        startPoller()
-    }
-
-    private fun startPoller() {
-        if (poller != null) return
-        poller = object : Runnable {
-            override fun run() {
-                robotWebView.evaluateJavascript("JSON.stringify({s: window._zigmaLinkState || 'wait', b: window._zigmaBattery ?? -1})") { raw ->
-                    try {
-                        val clean = raw?.trim('"')?.replace("\\\"", "\"") ?: ""
-                        val sMatch = Regex("\"s\":\"([a-z]+)\"").find(clean)
-                        val bMatch = Regex("\"b\":(-?\\d+)").find(clean)
-                        val newState = sMatch?.groupValues?.get(1) ?: "wait"
-                        val newBat = bMatch?.groupValues?.get(1)?.toIntOrNull() ?: -1
-
-                        if (newBat in 0..100) currentBattery = newBat
-                        currentStatus = newState
-                        pushStateToWatchUi()
-                    } catch (_: Exception) {}
-                }
-                handler.postDelayed(this, 1200)
-            }
-        }
-        handler.postDelayed(poller!!, 1200)
-    }
-
-    private fun stopPoller() {
-        poller?.let { handler.removeCallbacks(it) }
-        poller = null
-    }
-
-    private fun pushStateToWatchUi() {
-        uiWebView.evaluateJavascript("if (window.updateWatchState) { updateWatchState($currentBattery, '$currentStatus'); }", null)
     }
 
     private fun detectLocalSubnet(): String? {
@@ -888,24 +865,333 @@ $displayAddr"
 
     override fun onResume() {
         super.onResume()
-        try {
-            robotWebView.onResume()
-            robotWebView.resumeTimers()
-            uiWebView.onResume()
-        } catch (_: Exception) {}
         if (prefs.getString("saved_ip", null) != null) {
-            startPoller()
+            startPolling()
         }
     }
 
     override fun onPause() {
         super.onPause()
-        stopPoller()
-        try {
-            robotWebView.pauseTimers()
-            robotWebView.onPause()
-            uiWebView.onPause()
-            CookieManager.getInstance().flush()
-        } catch (_: Exception) {}
+        stopPolling()
+    }
+
+    class RobotWatchView(context: Context) : View(context) {
+        var onActionClick: ((String) -> Unit)? = null
+        var onStatusClick: (() -> Unit)? = null
+
+        private var battery = 100
+        private var linkState = "wait"
+
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            style = Paint.Style.FILL
+        }
+
+        private val arcBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#181C1A")
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        private val batArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        private val statusArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+
+        private val bodyRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+
+        private val startFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+
+        private val secondaryFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+
+        private val lidarStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+
+        private val brushPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1ED760")
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        private val pillFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+
+        private val pillStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+
+        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+        }
+
+        init {
+            setLayerType(LAYER_TYPE_SOFTWARE, null)
+        }
+
+        fun updateState(bat: Int, state: String) {
+            battery = bat.coerceIn(0, 100)
+            linkState = state
+            invalidate()
+        }
+
+        private fun mapX(vx: Float, scale: Float, ox: Float) = ox + vx * scale
+        private fun mapY(vy: Float, scale: Float, oy: Float) = oy + vy * scale
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+
+            canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+            val side = minOf(w, h)
+            val scale = side / 480f
+            val ox = (w - 480f * scale) / 2f
+            val oy = (h - 480f * scale) / 2f
+
+            val batColor = when {
+                battery > 30 -> Color.parseColor("#22E58B")
+                battery > 15 -> Color.parseColor("#FACC15")
+                else -> Color.parseColor("#FF3B30")
+            }
+
+            val (statusColor, statusText, glowAlpha) = when (linkState) {
+                "online" -> Triple(Color.parseColor("#22E58B"), "В сети", 0)
+                "sleep" -> Triple(Color.parseColor("#FACC15"), "Сон", 135)
+                "offline" -> Triple(Color.parseColor("#FF2A2A"), "Нет связи", 145)
+                else -> Triple(Color.parseColor("#9AA0A6"), "Поиск...", 0)
+            }
+
+            // 1. Верхняя дуга батареи
+            val arcRect = RectF(
+                mapX(26f, scale, ox),
+                mapY(26f, scale, oy),
+                mapX(454f, scale, ox),
+                mapY(454f, scale, oy)
+            )
+            arcBgPaint.strokeWidth = 10f * scale
+            canvas.drawArc(arcRect, 200f, 140f, false, arcBgPaint)
+
+            batArcPaint.color = batColor
+            batArcPaint.strokeWidth = 10f * scale
+            val sweepBat = 140f * (battery / 100f)
+            if (sweepBat > 0.5f) {
+                canvas.drawArc(arcRect, 200f, sweepBat, false, batArcPaint)
+            }
+
+            // 2. Нижняя дуга статуса связи
+            canvas.drawArc(arcRect, 40f, 100f, false, arcBgPaint)
+            statusArcPaint.color = statusColor
+            statusArcPaint.strokeWidth = 10f * scale
+            canvas.drawArc(arcRect, 40f, 100f, false, statusArcPaint)
+
+            // 3. Свечение контура робота (Сон = жёлтый, Нет связи = красный)
+            if (glowAlpha > 0) {
+                glowPaint.color = statusColor
+                glowPaint.alpha = glowAlpha
+                glowPaint.maskFilter = BlurMaskFilter(18f * scale, BlurMaskFilter.Blur.OUTER)
+                canvas.drawCircle(mapX(240f, scale, ox), mapY(236f, scale, oy), 166f * scale, glowPaint)
+                glowPaint.maskFilter = null
+            }
+
+            // 4. Внешний тонкий контур корпуса
+            bodyRimPaint.color = when (linkState) {
+                "sleep" -> Color.parseColor("#99FACC15")
+                "offline" -> Color.parseColor("#99FF2A2A")
+                else -> Color.parseColor("#2A4D3E")
+            }
+            bodyRimPaint.strokeWidth = 2.5f * scale
+            canvas.drawCircle(mapX(240f, scale, ox), mapY(236f, scale, oy), 166f * scale, bodyRimPaint)
+
+            // 5. Верхний купол "Старт"
+            val startPath = Path().apply {
+                moveTo(mapX(76f, scale, ox), mapY(226f, scale, oy))
+                arcTo(
+                    RectF(mapX(76f, scale, ox), mapY(72f, scale, oy), mapX(404f, scale, ox), mapY(400f, scale, oy)),
+                    183.5f, 173f, false
+                )
+                cubicTo(
+                    mapX(332f, scale, ox), mapY(264f, scale, oy),
+                    mapX(148f, scale, ox), mapY(264f, scale, oy),
+                    mapX(76f, scale, ox), mapY(226f, scale, oy)
+                )
+                close()
+            }
+            startFillPaint.shader = LinearGradient(
+                mapX(240f, scale, ox), mapY(72f, scale, oy),
+                mapX(240f, scale, ox), mapY(260f, scale, oy),
+                Color.parseColor("#3EE8B5"), Color.parseColor("#16A37F"),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(startPath, startFillPaint)
+            startFillPaint.shader = null
+
+            // 6. Капсула лидара (цвет батареи)
+            val lidarRect = RectF(
+                mapX(202f, scale, ox), mapY(95f, scale, oy),
+                mapX(278f, scale, ox), mapY(117f, scale, oy)
+            )
+            bgPaint.color = Color.parseColor("#0D1F18")
+            canvas.drawRoundRect(lidarRect, 11f * scale, 11f * scale, bgPaint)
+            bgPaint.color = Color.BLACK
+
+            lidarStrokePaint.color = batColor
+            lidarStrokePaint.strokeWidth = 4f * scale
+            canvas.drawRoundRect(lidarRect, 11f * scale, 11f * scale, lidarStrokePaint)
+
+            // Текст "Старт"
+            textPaint.color = Color.parseColor("#032419")
+            textPaint.textSize = 37f * scale
+            textPaint.typeface = Typeface.DEFAULT_BOLD
+            canvas.drawText("Старт", mapX(240f, scale, ox), mapY(188f, scale, oy), textPaint)
+
+            // 7. Левая нижняя кнопка "Пауза"
+            val pausePath = Path().apply {
+                moveTo(mapX(76f, scale, ox), mapY(242f, scale, oy))
+                cubicTo(
+                    mapX(126f, scale, ox), mapY(267f, scale, oy),
+                    mapX(182f, scale, ox), mapY(275f, scale, oy),
+                    mapX(233f, scale, ox), mapY(276f, scale, oy)
+                )
+                lineTo(mapX(233f, scale, ox), mapY(399f, scale, oy))
+                arcTo(
+                    RectF(mapX(76f, scale, ox), mapY(72f, scale, oy), mapX(404f, scale, ox), mapY(400f, scale, oy)),
+                    92.5f, 85f, false
+                )
+                close()
+            }
+            secondaryFillPaint.shader = LinearGradient(
+                mapX(155f, scale, ox), mapY(242f, scale, oy),
+                mapX(155f, scale, ox), mapY(400f, scale, oy),
+                Color.parseColor("#1D2421"), Color.parseColor("#111614"),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(pausePath, secondaryFillPaint)
+            canvas.drawPath(pausePath, bodyRimPaint)
+
+            textPaint.color = Color.parseColor("#E6F4EE")
+            textPaint.textSize = 20f * scale
+            textPaint.typeface = Typeface.DEFAULT_BOLD
+            canvas.drawText("Пауза", mapX(166f, scale, ox), mapY(336f, scale, oy), textPaint)
+
+            // 8. Правая нижняя кнопка "На базу"
+            val dockPath = Path().apply {
+                moveTo(mapX(247f, scale, ox), mapY(276f, scale, oy))
+                cubicTo(
+                    mapX(298f, scale, ox), mapY(275f, scale, oy),
+                    mapX(354f, scale, ox), mapY(267f, scale, oy),
+                    mapX(404f, scale, ox), mapY(242f, scale, oy)
+                )
+                arcTo(
+                    RectF(mapX(76f, scale, ox), mapY(72f, scale, oy), mapX(404f, scale, ox), mapY(400f, scale, oy)),
+                    2.5f, 85f, false
+                )
+                lineTo(mapX(247f, scale, ox), mapY(276f, scale, oy))
+                close()
+            }
+            canvas.drawPath(dockPath, secondaryFillPaint)
+            canvas.drawPath(dockPath, bodyRimPaint)
+            secondaryFillPaint.shader = null
+
+            canvas.drawText("На базу", mapX(314f, scale, ox), mapY(336f, scale, oy), textPaint)
+
+            // 9. Боковые щёточки (остаются зелёными)
+            brushPaint.strokeWidth = 3f * scale
+            drawBrush(canvas, 114f, 344f, listOf(140.0, 200.0, 260.0), scale, ox, oy)
+            drawBrush(canvas, 366f, 344f, listOf(40.0, -20.0, -80.0), scale, ox, oy)
+
+            // 10. Нижняя интерактивная плашка статуса
+            val pillRect = RectF(
+                mapX(150f, scale, ox), mapY(406f, scale, oy),
+                mapX(330f, scale, ox), mapY(444f, scale, oy)
+            )
+            pillFillPaint.color = when (linkState) {
+                "sleep" -> Color.parseColor("#241F0A")
+                "offline" -> Color.parseColor("#260C0C")
+                else -> Color.parseColor("#111715")
+            }
+            canvas.drawRoundRect(pillRect, 19f * scale, 19f * scale, pillFillPaint)
+
+            pillStrokePaint.color = statusColor
+            pillStrokePaint.alpha = 150
+            pillStrokePaint.strokeWidth = 2f * scale
+            canvas.drawRoundRect(pillRect, 19f * scale, 19f * scale, pillStrokePaint)
+
+            dotPaint.color = statusColor
+            canvas.drawCircle(mapX(180f, scale, ox), mapY(425f, scale, oy), 5.5f * scale, dotPaint)
+
+            textPaint.color = statusColor
+            textPaint.textSize = 18.5f * scale
+            textPaint.typeface = Typeface.DEFAULT_BOLD
+            canvas.drawText(statusText, mapX(248f, scale, ox), mapY(431f, scale, oy), textPaint)
+        }
+
+        private fun drawBrush(canvas: Canvas, cx: Float, cy: Float, angles: List<Double>, scale: Float, ox: Float, oy: Float) {
+            val sx = mapX(cx, scale, ox)
+            val sy = mapY(cy, scale, oy)
+            val r = 21f * scale
+            for (deg in angles) {
+                val rad = Math.toRadians(deg)
+                val ex = sx + (r * cos(rad)).toFloat()
+                val ey = sy + (r * sin(rad)).toFloat()
+                canvas.drawLine(sx, sy, ex, ey, brushPaint)
+            }
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.action == MotionEvent.ACTION_UP) {
+                val w = width.toFloat()
+                val h = height.toFloat()
+                val side = minOf(w, h)
+                val scale = side / 480f
+                val ox = (w - 480f * scale) / 2f
+                val oy = (h - 480f * scale) / 2f
+
+                val vx = (event.x - ox) / scale
+                val vy = (event.y - oy) / scale
+
+                when {
+                    vy >= 395f -> {
+                        onStatusClick?.invoke()
+                        return true
+                    }
+                    vy in 70f..255f && vx in 75f..405f -> {
+                        onActionClick?.invoke("start")
+                        return true
+                    }
+                    vy in 256f..394f && vx in 75f..238f -> {
+                        onActionClick?.invoke("pause")
+                        return true
+                    }
+                    vy in 256f..394f && vx in 242f..405f -> {
+                        onActionClick?.invoke("dock")
+                        return true
+                    }
+                }
+            }
+            return true
+        }
     }
 }
