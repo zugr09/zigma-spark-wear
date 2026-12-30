@@ -40,7 +40,7 @@ class MainActivity : Activity() {
         private const val KEY_TOKEN = "saved_token"
         private const val KEY_DOCK_ACTION = "saved_dock_action"
         private const val DEFAULT_PORT = 8765
-        private const val GITHUB_API_RELEASES = "https://github.com"
+        private const val GITHUB_API_RELEASES = "https://api.github.com/repos/zugr09/zigma-spark-wear/releases"
     }
 
     enum class LinkState {
