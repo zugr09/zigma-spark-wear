@@ -23,7 +23,7 @@
 
 ## English
 
-A minimalist **Wear OS** client for controlling robot vacuums running **Zigma Spark Free** firmware (Redmond RV-R670S and compatible models), designed specifically for round OLED smartwatches like **OnePlus Watch 4**.
+A minimalist **Wear OS** client for controlling robot vacuums running **Zigma Free** firmware (Redmond RV-R670S and compatible models), designed specifically for round OLED smartwatches like **OnePlus Watch 4**.
 
 <img width="338" height="344" alt="image" src="https://github.com/user-attachments/assets/5805161d-625a-4fd7-af91-6d6f6a131bc7" />
 
