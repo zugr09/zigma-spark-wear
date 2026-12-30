@@ -1219,44 +1219,69 @@ class MainActivity : Activity() {
             val outerArcRect = RectF(3.3f, 3.3f, 236.7f, 236.7f)
             canvas.drawArc(outerArcRect, 222f, 96f, false, arcTrackPaint)
 
-            val pct = if (battery in 0..100) battery else 100
-            batteryArcPaint.shader = SweepGradient(
-                120f,
-                120f,
-                intArrayOf(
-                    Color.parseColor("#00E676"),
-                    Color.parseColor("#1DE9B6"),
-                    Color.parseColor("#29B6F6"),
-                    Color.parseColor("#00E676")
-                ),
-                floatArrayOf(0.55f, 0.72f, 0.88f, 1.0f)
+        val pct = if (battery in 0..100) battery else 100
+        val isLow = battery in 0..15
+        val isMed = battery in 16..30
+
+        val batMainColor = when {
+            isLow -> Color.parseColor("#FF1744")
+            isMed -> Color.parseColor("#FFD600")
+            else -> Color.parseColor("#00E676")
+        }
+
+        val batGradientColors = when {
+            isLow -> intArrayOf(
+                Color.parseColor("#FF1744"),
+                Color.parseColor("#FF5252"),
+                Color.parseColor("#D50000"),
+                Color.parseColor("#FF1744")
             )
-            canvas.drawArc(outerArcRect, 222f, 96f * (pct / 100f), false, batteryArcPaint)
-            batteryArcPaint.shader = null
+            isMed -> intArrayOf(
+                Color.parseColor("#FFD600"),
+                Color.parseColor("#FFEA00"),
+                Color.parseColor("#FFC400"),
+                Color.parseColor("#FFD600")
+            )
+            else -> intArrayOf(
+                Color.parseColor("#00E676"),
+                Color.parseColor("#1DE9B6"),
+                Color.parseColor("#29B6F6"),
+                Color.parseColor("#00E676")
+            )
+        }
 
-            val batStr = if (battery in 0..100) "$battery %" else "-- %"
-            batteryTextPaint.textSize = 12.5f
-            val textWidth = batteryTextPaint.measureText(batStr)
-            val totalRowWidth = 10f + textWidth
-            val startX = 120f - totalRowWidth / 2f
+        batteryArcPaint.shader = SweepGradient(
+            120f,
+            120f,
+            batGradientColors,
+            floatArrayOf(0.55f, 0.72f, 0.88f, 1.0f)
+        )
+        canvas.drawArc(outerArcRect, 222f, 96f * (pct / 100f), false, batteryArcPaint)
+        batteryArcPaint.shader = null
 
-            boltIconPath.reset()
-            boltIconPath.moveTo(startX + 4.5f, 20f)
-            boltIconPath.lineTo(startX + 0.5f, 25.5f)
-            boltIconPath.lineTo(startX + 3.8f, 25.5f)
-            boltIconPath.lineTo(startX + 2.5f, 30.5f)
-            boltIconPath.lineTo(startX + 7.2f, 24.5f)
-            boltIconPath.lineTo(startX + 3.8f, 24.5f)
-            boltIconPath.close()
-            iconFillPaint.color = Color.parseColor("#00E676")
-            canvas.drawPath(boltIconPath, iconFillPaint)
+        val batStr = if (battery in 0..100) "$battery %" else "-- %"
+        batteryTextPaint.textSize = 12.5f
+        val textWidth = batteryTextPaint.measureText(batStr)
+        val totalRowWidth = 10f + textWidth
+        val startX = 120f - totalRowWidth / 2f
 
-            canvas.drawText(batStr, startX + 10f + textWidth / 2f, 29.5f, batteryTextPaint)
+        boltIconPath.reset()
+        boltIconPath.moveTo(startX + 4.5f, 20f)
+        boltIconPath.lineTo(startX + 0.5f, 25.5f)
+        boltIconPath.lineTo(startX + 3.8f, 25.5f)
+        boltIconPath.lineTo(startX + 2.5f, 30.5f)
+        boltIconPath.lineTo(startX + 7.2f, 24.5f)
+        boltIconPath.lineTo(startX + 3.8f, 24.5f)
+        boltIconPath.close()
+        iconFillPaint.color = batMainColor
+        canvas.drawPath(boltIconPath, iconFillPaint)
 
-            val lidarRect = RectF(100f, 38.5f, 140f, 46.5f)
-            canvas.drawRoundRect(lidarRect, 4f, 4f, lidarFillPaint)
-            lidarStrokePaint.color = accentColor
-            canvas.drawRoundRect(lidarRect, 4f, 4f, lidarStrokePaint)
+        canvas.drawText(batStr, startX + 10f + textWidth / 2f, 29.5f, batteryTextPaint)
+
+        val lidarRect = RectF(100f, 38.5f, 140f, 46.5f)
+        canvas.drawRoundRect(lidarRect, 4f, 4f, lidarFillPaint)
+        lidarStrokePaint.color = if (isLow || isMed) batMainColor else accentColor
+        canvas.drawRoundRect(lidarRect, 4f, 4f, lidarStrokePaint)
 
             sweeperPaint.color = accentColor
             canvas.drawLine(21f, 111f, 31f, 117.5f, sweeperPaint)
