@@ -4,6 +4,21 @@
 
 ---
 
+<p>
+  <a href="https://github.com/zugr09/zigma-spark-Wear/releases/latest">
+    <img src="https://img.shields.io/github/v/release/zugr09/zigma-spark-Wear?style=flat-square&color=success" alt="Release">
+  </a>
+  <a href="https://github.com/zugr09/zigma-spark-Wear/releases">
+    <img src="https://img.shields.io/github/downloads/zugr09/zigma-spark-free-app/total?style=flat-square&color=blue" alt="Downloads">
+  </a>
+  <a href="https://github.com/zugr09/zigma-spark-Wear/blob/main/LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square" alt="License: MIT">
+  </a>
+  <img src="https://img.shields.io/badge/Platform-WearOS-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform">
+  <img src="https://img.shields.io/badge/Theme-OLED_%23000000-000000?style=flat-square" alt="Theme">
+</p>
+
+
 ## English
 
 A minimalist **Wear OS** client for controlling robot vacuums running **Zigma Spark Free** firmware (Redmond RV-R670S and compatible models), designed specifically for round OLED smartwatches like **OnePlus Watch 4**.
