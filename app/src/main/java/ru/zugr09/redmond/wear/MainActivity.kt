@@ -1220,8 +1220,8 @@ class MainActivity : Activity() {
             canvas.drawArc(outerArcRect, 222f, 96f, false, arcTrackPaint)
 
         val pct = if (battery in 0..100) battery else 100
-        val isLow = battery in 0..15
-        val isMed = battery in 16..30
+        val isLow = battery in 0..25
+        val isMed = battery in 26..50
 
         val batMainColor = when {
             isLow -> Color.parseColor("#FF1744")
