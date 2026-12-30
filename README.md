@@ -18,7 +18,7 @@
   <img src="https://img.shields.io/badge/Theme-OLED-000000?style=flat-square" alt="Theme">
 </p>
 
-### 🎮 [Live Demo / Интерактивный макет](https://zugr09.github.io/zigma-spark-wear/)
+### 🎮 [Live Demo / Интерактивный макет](https://zugr09.github.io/zigma-spark-wear/index.html)
 
 
 ## English
