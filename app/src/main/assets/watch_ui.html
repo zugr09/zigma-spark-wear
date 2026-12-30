@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Zigma Spark Wear</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #000000;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  svg {
+    width: 100vmin;
+    height: 100vmin;
+    max-width: 100%;
+    max-height: 100%;
+    display: block;
+  }
+  .btn-hit { cursor: pointer; transition: opacity 0.15s, transform 0.1s; }
+  .btn-hit:active { opacity: 0.72; }
+</style>
+</head>
+<body>
+<svg id="watchSvg" viewBox="170 15 368 368" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="dialBgGrad" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#0b1210"/>
+      <stop offset="100%" stop-color="#000000"/>
+    </radialGradient>
+    <linearGradient id="bezelRimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1f2e29"/>
+      <stop offset="50%" stop-color="#0e1412"/>
+      <stop offset="100%" stop-color="#192622"/>
+    </linearGradient>
+    <linearGradient id="batteryArcGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop id="batStop1" offset="0%" stop-color="#22e58b"/>
+      <stop id="batStop2" offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="startDomeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#5eead4"/>
+      <stop offset="55%" stop-color="#2dd4bf"/>
+      <stop offset="100%" stop-color="#14b8a6"/>
+    </linearGradient>
+    <filter id="arcGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="2.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="domeGlow" x="-15%" y="-15%" width="130%" height="130%">
+      <feGaussianBlur stdDeviation="2" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <circle cx="354" cy="199" r="177.11" fill="url(#bezelRimGrad)" stroke="#1e2d28" stroke-width="2"/>
+  <circle cx="354" cy="199" r="160.28" fill="url(#dialBgGrad)" stroke="#16221e" stroke-width="1.5"/>
+
+  <path d="M 235.80 119.27 A 142.57 142.57 0 0 1 472.20 119.27"
+        fill="none" stroke="#15221e" stroke-width="8.5" stroke-linecap="round"/>
+
+  <path id="batteryArc"
+        d="M 235.80 119.27 A 142.57 142.57 0 0 1 472.20 119.27"
+        fill="none" stroke="url(#batteryArcGrad)" stroke-width="8.5"
+        stroke-linecap="round" filter="url(#arcGlow)" opacity="0.96"/>
+
+  <g transform="translate(329, 82)">
+    <polygon id="boltIcon" points="7,0 1,8 6,8 4,15 12,6 7,6" fill="#22e58b"/>
+    <text id="batteryText" x="28" y="12.5" text-anchor="middle" fill="#f8fafc"
+          font-size="14.5" font-weight="600" letter-spacing="0.3">-- %</text>
+  </g>
+
+  <rect id="lidarCap" x="332" y="108" width="44" height="8.5" rx="4.25"
+        fill="rgba(34,229,139,0.14)" stroke="#22e58b" stroke-width="1.8" filter="url(#arcGlow)"/>
+
+  <g transform="translate(249.97, 199.00) rotate(-4.98)">
+    <polyline points="-12,-11 0,0 -12,11" fill="none" stroke="#22e58b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(458.03, 199.00) rotate(4.98)">
+    <polyline points="12,-11 0,0 12,11" fill="none" stroke="#22e58b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <g class="btn-hit" onclick="sendCmd('start')">
+    <path d="M 257.94 189.26 C 261.78 126.99, 446.22 126.99, 450.06 189.26 Q 451.03 202.54, 436.62 202.54 L 271.38 202.54 Q 256.97 202.54, 257.94 189.26 Z"
+          fill="url(#startDomeGrad)" stroke="#a7f3d0" stroke-width="2.2" filter="url(#domeGlow)"/>
+    <polygon points="354.00,145.5 346.56,158.4 361.44,158.4" fill="#06281e"/>
+    <text x="354" y="187.5" text-anchor="middle" fill="#05221a" font-size="16" font-weight="700">Старт</text>
+  </g>
+
+  <g class="btn-hit" onclick="sendCmd('pause')">
+    <path d="M 262 208.5 L 348.5 208.5 Q 351 208.5 351 211.5 L 351 264 Q 351 267 347.5 267 C 302 267 268 246 260 213 Q 259 208.5 262 208.5 Z"
+          fill="#0b1311" stroke="#2dd4bf" stroke-width="1.6" stroke-opacity="0.72"/>
+    <rect x="303" y="222" width="3.6" height="12" rx="1.2" fill="#facc15"/>
+    <rect x="309.5" y="222" width="3.6" height="12" rx="1.2" fill="#facc15"/>
+    <text x="308" y="250" text-anchor="middle" fill="#e2e8f0" font-size="12.5" font-weight="500">Пауза</text>
+  </g>
+
+  <g class="btn-hit" onclick="sendCmd('dock')">
+    <path d="M 359.5 208.5 L 446 208.5 Q 449 208.5 448 213 C 440 246 406 267 360.5 267 Q 357 267 357 264 L 357 211.5 Q 357 208.5 359.5 208.5 Z"
+          fill="#0b1311" stroke="#2dd4bf" stroke-width="1.6" stroke-opacity="0.72"/>
+    <path d="M 400 221 L 393 227.5 H 395.5 V 234 H 404.5 V 227.5 H 407 Z" fill="#2dd4bf"/>
+    <text x="400" y="250" text-anchor="middle" fill="#e2e8f0" font-size="12.5" font-weight="500">На базу</text>
+  </g>
+
+  <g class="btn-hit" onclick="openSettings()">
+    <rect id="statusPill" x="299" y="282" width="110" height="24" rx="12"
+          fill="#0b1311" stroke="#22e58b" stroke-width="1.2" stroke-opacity="0.65"/>
+    <circle id="statusDot" cx="315" cy="294" r="4" fill="#22e58b"/>
+    <text id="statusLabel" x="359" y="298" text-anchor="middle" fill="#f1f5f9" font-size="12" font-weight="500">Поиск...</text>
+  </g>
+
+  <path id="bottomStatusArc"
+        d="M 433.73 317.20 A 142.57 142.57 0 0 1 274.27 317.20"
+        fill="none" stroke="#22e58b" stroke-width="4"
+        stroke-linecap="round" filter="url(#arcGlow)" opacity="0.9"/>
+</svg>
+
+<script>
+  const batteryArc = document.getElementById('batteryArc');
+  const totalArcLen = batteryArc.getTotalLength();
+  batteryArc.style.strokeDasharray = totalArcLen;
+
+  function updateWatchState(battery, status) {
+    const pct = Math.max(0, Math.min(100, parseInt(battery, 10) || 0));
+    document.getElementById('batteryText').textContent = (battery >= 0 ? pct : '--') + ' %';
+
+    const offset = totalArcLen * (1 - pct / 100);
+    batteryArc.style.strokeDashoffset = offset;
+
+    let c1 = '#22e58b', c2 = '#22d3ee', solid = '#22e58b', fillBg = 'rgba(34,229,139,0.14)';
+    if (pct < 15) {
+      c1 = '#ef1d1d'; c2 = '#dc2626'; solid = '#ef1d1d'; fillBg = 'rgba(239,29,29,0.18)';
+    } else if (pct <= 30) {
+      c1 = '#facc15'; c2 = '#f59e0b'; solid = '#facc15'; fillBg = 'rgba(250,204,21,0.16)';
+    }
+    document.getElementById('batStop1').setAttribute('stop-color', c1);
+    document.getElementById('batStop2').setAttribute('stop-color', c2);
+    document.getElementById('boltIcon').setAttribute('fill', solid);
+    const lidar = document.getElementById('lidarCap');
+    lidar.setAttribute('stroke', solid);
+    lidar.setAttribute('fill', fillBg);
+
+    let sColor = '#94a3b8', sText = 'Поиск...';
+    if (status === 'online') {
+      sColor = '#22e58b'; sText = 'В сети';
+    } else if (status === 'sleep') {
+      sColor = '#facc15'; sText = 'Сон';
+    } else if (status === 'offline') {
+      sColor = '#ef1d1d'; sText = 'Нет связи';
+    }
+    document.getElementById('statusPill').setAttribute('stroke', sColor);
+    document.getElementById('statusDot').setAttribute('fill', sColor);
+    document.getElementById('statusLabel').textContent = sText;
+    document.getElementById('bottomStatusArc').setAttribute('stroke', sColor);
+  }
+
+  function sendCmd(cmd) {
+    if (window.WearBridge && window.WearBridge.sendCommand) {
+      window.WearBridge.sendCommand(cmd);
+    }
+  }
+
+  function openSettings() {
+    if (window.WearBridge && window.WearBridge.openSettings) {
+      window.WearBridge.openSettings();
+    }
+  }
+
+  updateWatchState(100, 'wait');
+</script>
+</body>
+</html>
