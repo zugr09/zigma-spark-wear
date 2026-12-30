@@ -11,8 +11,8 @@ android {
         applicationId "ru.zugr09.redmond.wear"
         minSdk 26
         targetSdk 34
-        versionCode 2
-        versionName "1.0.1"
+        versionCode 10
+        versionName "1.0.3"
     }
 
     buildTypes {
