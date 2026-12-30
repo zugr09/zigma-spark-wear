@@ -72,7 +72,7 @@ Distributed under the [MIT License](LICENSE).
 
 ### 🔗 Связанные проекты
 * Версия для смартфонов Android: [zigma-spark-free-app](https://github.com)
-* Прошивка робота: [zigma-spark-980-free](https://github.com)
+* Прошивка робота: [zigma-spark-980-free](ttps://github.com/bultza/zigma-spark-980-free)
 
 ### 📄 Лицензия
 Проект распространяется под лицензией [MIT](LICENSE).
