@@ -1,14 +1,17 @@
 package ru.zugr09.redmond.wear
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -28,10 +31,16 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.FileProvider
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Socket
+import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -39,6 +48,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class MainActivity : Activity() {
 
     private lateinit var prefs: SharedPreferences
+    private lateinit var rootLayout: FrameLayout
     private lateinit var uiWebView: WebView
     private lateinit var robotWebView: WebView
 
@@ -49,9 +59,12 @@ class MainActivity : Activity() {
     private lateinit var retryButton: TextView
     private lateinit var manualButton: TextView
 
+    private var modalOverlay: FrameLayout? = null
+
     private val handler = Handler(Looper.getMainLooper())
     private var poller: Runnable? = null
     private val isScanning = AtomicBoolean(false)
+    private val isUpdating = AtomicBoolean(false)
 
     private var currentBattery = 100
     private var currentStatus = "wait"
@@ -59,13 +72,15 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-        window.statusBarColor = Color.BLACK
-        window.navigationBarColor = Color.BLACK
+        try {
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            window.statusBarColor = Color.BLACK
+            window.navigationBarColor = Color.BLACK
+        } catch (_: Exception) {}
 
         prefs = getSharedPreferences("zigma_wear_prefs", Context.MODE_PRIVATE)
 
-        val root = FrameLayout(this).apply {
+        rootLayout = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -80,8 +95,10 @@ class MainActivity : Activity() {
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
             settings.cacheMode = WebSettings.LOAD_NO_CACHE
-            CookieManager.getInstance().setAcceptCookie(true)
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            try {
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            } catch (_: Exception) {}
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -118,7 +135,7 @@ class MainActivity : Activity() {
                 }
             }
         }
-        root.addView(robotWebView)
+        rootLayout.addView(robotWebView)
 
         uiWebView = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -137,7 +154,7 @@ class MainActivity : Activity() {
             }
             loadUrl("file:///android_asset/watch_ui.html")
         }
-        root.addView(uiWebView)
+        rootLayout.addView(uiWebView)
 
         overlayLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -200,7 +217,7 @@ class MainActivity : Activity() {
             )
             lp.topMargin = 10
             layoutParams = lp
-            setOnClickListener { showManualDialog() }
+            setOnClickListener { showManualScreen() }
         }
 
         overlayLayout.addView(progressBar)
@@ -208,9 +225,9 @@ class MainActivity : Activity() {
         overlayLayout.addView(overlaySubtitle)
         overlayLayout.addView(retryButton)
         overlayLayout.addView(manualButton)
-        root.addView(overlayLayout)
+        rootLayout.addView(overlayLayout)
 
-        setContentView(root)
+        setContentView(rootLayout)
         startDiscovery()
     }
 
@@ -225,8 +242,73 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun openSettings() {
             runOnUiThread {
-                showManualDialog()
+                showManualScreen()
             }
+        }
+    }
+
+    private fun closeModal() {
+        modalOverlay?.let {
+            rootLayout.removeView(it)
+            modalOverlay = null
+        }
+    }
+
+    private fun showOledModal(contentBuilder: (LinearLayout) -> Unit) {
+        closeModal()
+        val wrapper = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            isClickable = true
+            isFocusable = true
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            isVerticalScrollBarEnabled = false
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(Color.BLACK)
+            setPadding(44, 48, 44, 56)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        contentBuilder(container)
+        scroll.addView(container)
+        wrapper.addView(scroll)
+        modalOverlay = wrapper
+        rootLayout.addView(wrapper)
+    }
+
+    private fun makeBtn(label: String, textColor: Int, bgColor: Int, topMarginDp: Int = 10, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
+            text = label
+            setTextColor(textColor)
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setBackgroundColor(bgColor)
+            setPadding(24, 18, 24, 18)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.topMargin = topMarginDp
+            layoutParams = lp
+            setOnClickListener { onClick() }
         }
     }
 
@@ -348,46 +430,66 @@ class MainActivity : Activity() {
         val savedPass = prefs.getString("saved_pass", "") ?: ""
         overlayLayout.visibility = View.GONE
         if (savedPass.isBlank()) {
-            showPasswordPrompt(ip)
+            showPasswordScreen(ip)
         } else {
             robotWebView.loadUrl("http://$ip:8765/")
         }
     }
 
-    private fun showPasswordPrompt(ip: String) {
-        val passInput = EditText(this).apply {
-            hint = "Пароль от веб-панели"
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#777777"))
-            setBackgroundColor(Color.parseColor("#181C1A"))
-            setPadding(24, 20, 24, 20)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
+    private fun showPasswordScreen(ip: String) {
+        showOledModal { container ->
+            val title = TextView(this).apply {
+                text = "Найден $ip"
+                setTextColor(Color.parseColor("#22E58B"))
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            }
 
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
-            setPadding(36, 20, 36, 12)
-            addView(passInput)
-        }
+            val sub = TextView(this).apply {
+                text = "Введите пароль панели
+(или нажмите Пропустить)"
+                setTextColor(Color.parseColor("#9AA0A6"))
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setPadding(0, 6, 0, 14)
+            }
 
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Найден $ip")
-            .setMessage("Сохранить пароль для автовхода?")
-            .setView(box)
-            .setPositiveButton("Войти") { _, _ ->
+            val passInput = EditText(this).apply {
+                hint = "Пароль доступа"
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#666666"))
+                setBackgroundColor(Color.parseColor("#161A18"))
+                setPadding(20, 18, 20, 18)
+                textSize = 13f
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+
+            val saveBtn = makeBtn("Войти", Color.BLACK, Color.parseColor("#22E58B"), 14) {
                 val pwd = passInput.text.toString().trim()
                 if (pwd.isNotEmpty()) prefs.edit().putString("saved_pass", pwd).apply()
+                closeModal()
                 robotWebView.loadUrl("http://$ip:8765/")
             }
-            .setNegativeButton("Позже") { _, _ ->
+
+            val skipBtn = makeBtn("Пропустить", Color.WHITE, Color.parseColor("#181C1A"), 10) {
+                closeModal()
                 robotWebView.loadUrl("http://$ip:8765/")
             }
-            .show()
+
+            container.addView(title)
+            container.addView(sub)
+            container.addView(passInput)
+            container.addView(saveBtn)
+            container.addView(skipBtn)
+        }
     }
 
-    private fun showManualDialog() {
-        var dialog: AlertDialog? = null
+    private fun showManualScreen() {
         val savedAddr = prefs.getString("saved_ip", "") ?: ""
         val displayAddr = when {
             savedAddr.isBlank() -> "Не задан"
@@ -395,97 +497,189 @@ class MainActivity : Activity() {
             else -> "$savedAddr:8765"
         }
 
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.BLACK)
+        val verName = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0"
+        } catch (_: Exception) {
+            "1.0"
         }
 
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
-            setPadding(36, 28, 36, 28)
-        }
-
-        val currentLabel = TextView(this).apply {
-            text = "Текущий адрес:\n$displayAddr"
-            setTextColor(Color.parseColor("#22E58B"))
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 14)
-        }
-
-        val ipInput = EditText(this).apply {
-            hint = "IP или домен (192.168.1.50)"
-            setText(savedAddr)
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#666666"))
-            setBackgroundColor(Color.parseColor("#161A18"))
-            setPadding(20, 18, 20, 18)
-            textSize = 13f
-        }
-
-        val passInput = EditText(this).apply {
-            hint = "Пароль доступа"
-            setText(prefs.getString("saved_pass", ""))
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#666666"))
-            setBackgroundColor(Color.parseColor("#161A18"))
-            setPadding(20, 18, 20, 18)
-            textSize = 13f
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            lp.topMargin = 12
-            layoutParams = lp
-        }
-
-        val scanBtn = TextView(this).apply {
-            text = "🔍 Автопоиск (8765)"
-            setTextColor(Color.parseColor("#22E58B"))
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#13241D"))
-            setPadding(20, 18, 20, 18)
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            lp.topMargin = 16
-            layoutParams = lp
-            setOnClickListener {
-                val pwd = passInput.text.toString().trim()
-                if (pwd.isNotEmpty()) prefs.edit().putString("saved_pass", pwd).apply()
-                prefs.edit().remove("saved_ip").apply()
-                dialog?.dismiss()
-                startDiscovery()
+        showOledModal { container ->
+            val currentLabel = TextView(this).apply {
+                text = "Текущий адрес:
+$displayAddr"
+                setTextColor(Color.parseColor("#22E58B"))
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, 14)
             }
-        }
 
-        container.addView(currentLabel)
-        container.addView(ipInput)
-        container.addView(passInput)
-        container.addView(scanBtn)
-        scroll.addView(container)
+            val ipInput = EditText(this).apply {
+                hint = "IP или домен (192.168.1.50)"
+                setText(savedAddr)
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#666666"))
+                setBackgroundColor(Color.parseColor("#161A18"))
+                setPadding(20, 18, 20, 18)
+                textSize = 13f
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
 
-        dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Подключение")
-            .setView(scroll)
-            .setPositiveButton("Сохранить") { _, _ ->
+            val passInput = EditText(this).apply {
+                hint = "Пароль доступа"
+                setText(prefs.getString("saved_pass", ""))
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#666666"))
+                setBackgroundColor(Color.parseColor("#161A18"))
+                setPadding(20, 18, 20, 18)
+                textSize = 13f
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                lp.topMargin = 10
+                layoutParams = lp
+            }
+
+            val saveBtn = makeBtn("Сохранить", Color.BLACK, Color.parseColor("#22E58B"), 14) {
                 val rawAddr = ipInput.text.toString().trim().trimEnd('/')
                 val newPass = passInput.text.toString().trim()
                 prefs.edit().putString("saved_ip", rawAddr).putString("saved_pass", newPass).apply()
+                closeModal()
                 if (rawAddr.isNotEmpty()) {
                     overlayLayout.visibility = View.GONE
                     robotWebView.loadUrl(buildTargetUrl(rawAddr))
                 }
             }
-            .setNegativeButton("Закрыть", null)
-            .create()
 
-        dialog.show()
+            val scanBtn = makeBtn("🔍 Автопоиск (8765)", Color.parseColor("#22E58B"), Color.parseColor("#13241D"), 10) {
+                val pwd = passInput.text.toString().trim()
+                if (pwd.isNotEmpty()) prefs.edit().putString("saved_pass", pwd).apply()
+                prefs.edit().remove("saved_ip").apply()
+                closeModal()
+                startDiscovery()
+            }
+
+            val updateBtn = makeBtn("🔄 Обновить (v$verName)", Color.parseColor("#60A5FA"), Color.parseColor("#111B2B"), 10) {
+                checkAndInstallUpdate()
+            }
+
+            val closeBtn = makeBtn("Закрыть", Color.parseColor("#9AA0A6"), Color.parseColor("#141414"), 10) {
+                closeModal()
+            }
+
+            container.addView(currentLabel)
+            container.addView(ipInput)
+            container.addView(passInput)
+            container.addView(saveBtn)
+            container.addView(scanBtn)
+            container.addView(updateBtn)
+            container.addView(closeBtn)
+        }
+    }
+
+    private fun checkAndInstallUpdate() {
+        if (!isUpdating.compareAndSet(false, true)) return
+        Toast.makeText(this, "Проверяем GitHub...", Toast.LENGTH_SHORT).show()
+
+        Thread {
+            try {
+                val apiUrl = URL("https://api.github.com/repos/zugr09/zigma-spark-wear/releases/latest")
+                val conn = (apiUrl.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "ZigmaSparkWear")
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
+
+                if (conn.responseCode != 200) {
+                    runOnUiThread {
+                        Toast.makeText(this, "Релиз не найден (${conn.responseCode})", Toast.LENGTH_SHORT).show()
+                    }
+                    return@Thread
+                }
+
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val json = JSONObject(body)
+                val tagName = json.optString("tag_name", "")
+                val assets = json.optJSONArray("assets")
+                var apkUrl = ""
+
+                if (assets != null) {
+                    for (i in 0 until assets.length()) {
+                        val item = assets.getJSONObject(i)
+                        val name = item.optString("name", "")
+                        if (name.endsWith(".apk")) {
+                            apkUrl = item.optString("browser_download_url", "")
+                            break
+                        }
+                    }
+                }
+
+                if (apkUrl.isEmpty()) {
+                    runOnUiThread {
+                        Toast.makeText(this, "APK в релизе не найден", Toast.LENGTH_SHORT).show()
+                    }
+                    return@Thread
+                }
+
+                runOnUiThread {
+                    Toast.makeText(this, "Скачиваем $tagName...", Toast.LENGTH_SHORT).show()
+                }
+
+                val dlConn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "ZigmaSparkWear")
+                    connectTimeout = 15000
+                    readTimeout = 20000
+                }
+
+                val outFile = File(cacheDir, "update.apk")
+                dlConn.inputStream.use { input ->
+                    FileOutputStream(outFile).use { output ->
+                        input.copyTo(output)
+                    }
+                }
+
+                runOnUiThread {
+                    installApkFile(outFile)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                isUpdating.set(false)
+            }
+        }.start()
+    }
+
+    private fun installApkFile(apkFile: File) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                Toast.makeText(this, "Разрешите установку из этого источника", Toast.LENGTH_LONG).show()
+                val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(permIntent)
+                return
+            }
+
+            val apkUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Не удалось запустить установку", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun buildTargetUrl(addr: String): String {
@@ -656,6 +850,16 @@ class MainActivity : Activity() {
         robotWebView.pauseTimers()
         robotWebView.onPause()
         uiWebView.onPause()
-        CookieManager.getInstance().flush()
+        try {
+            CookieManager.getInstance().flush()
+        } catch (_: Exception) {}
+    }
+
+    override fun onBackPressed() {
+        if (modalOverlay != null) {
+            closeModal()
+        } else {
+            super.onBackPressed()
+        }
     }
 }
