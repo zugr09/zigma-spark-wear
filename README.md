@@ -15,7 +15,7 @@
     <img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square" alt="License: MIT">
   </a>
   <img src="https://img.shields.io/badge/Platform-WearOS-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform">
-  <img src="https://img.shields.io/badge/Theme-OLED_%23000000-000000?style=flat-square" alt="Theme">
+  <img src="https://img.shields.io/badge/Theme-OLED-000000?style=flat-square" alt="Theme">
 </p>
 
 
