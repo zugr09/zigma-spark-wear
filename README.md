@@ -42,7 +42,7 @@ A minimalist **Wear OS** client for controlling robot vacuums running **Zigma Fr
 3. Install the APK from your PC (`adb install zigma-spark-wear.apk`) or from your Android phone using *Wear Installer 2*, *Bugjaeger*, or *Easy Fire Tools*.
 
 ### 🔗 Related Projects
-* Android Smartphone App: [zigma-spark-free-app]([https://github.com](https://github.com/zugr09/zigma-spark-wear)
+* Android Smartphone App: [zigma-spark-free-app](https://github.com/zugr09/zigma-spark-wear)
 * Robot Firmware: [zigma-spark-980-free]([https://github.com](https://github.com/bultza/zigma-spark-980-free)
 
 ### 📄 License
