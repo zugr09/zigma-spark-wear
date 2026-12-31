@@ -71,7 +71,7 @@ Distributed under the [MIT License](LICENSE).
 3. Установите APK с компьютера (`adb install zigma-spark-wear.apk`) или со смартфона через приложения *Wear Installer 2* / *Bugjaeger* / *Easy Fire Tools*.
 
 ### 🔗 Связанные проекты
-* Версия для смартфонов Android: [zigma-spark-free-app]([https://github.com](https://github.com/zugr09/zigma-spark-wear)
+* Версия для смартфонов Android: [zigma-spark-free-app](https://github.com/zugr09/zigma-spark-free-app)
 * Прошивка робота: [zigma-spark-980-free](https://github.com/bultza/zigma-spark-980-free)
 
 ### 📄 Лицензия
