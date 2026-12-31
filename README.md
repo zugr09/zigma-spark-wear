@@ -43,7 +43,7 @@ A minimalist **Wear OS** client for controlling robot vacuums running **Zigma Fr
 
 ### 🔗 Related Projects
 * Android Smartphone App: [zigma-spark-free-app](https://github.com/zugr09/zigma-spark-wear)
-* Robot Firmware: [zigma-spark-980-free]([https://github.com](https://github.com/bultza/zigma-spark-980-free)
+* Robot Firmware: [zigma-spark-980-free](https://github.com/bultza/zigma-spark-980-free)
 
 ### 📄 License
 Distributed under the [MIT License](LICENSE).
