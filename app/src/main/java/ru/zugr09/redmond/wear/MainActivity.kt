@@ -70,6 +70,7 @@ class MainActivity : Activity() {
         val versionPrefix: String,
         val checkUpdateBtn: String,
         val checkingGithub: String,
+        val upToDate: String,
         val noApkFound: String,
         val downloadingPrefix: String,
         val installingPrefix: String,
@@ -99,6 +100,7 @@ class MainActivity : Activity() {
                 versionPrefix = "Версия: ",
                 checkUpdateBtn = "Проверить обновление",
                 checkingGithub = "Проверка GitHub...",
+                upToDate = "Установлена последняя версия",
                 noApkFound = "Релиз с APK не найден",
                 downloadingPrefix = "Скачивание ",
                 installingPrefix = "Установка ",
@@ -125,6 +127,7 @@ class MainActivity : Activity() {
                 versionPrefix = "Version: ",
                 checkUpdateBtn = "Nach Update suchen",
                 checkingGithub = "Prüfe GitHub...",
+                upToDate = "Aktuelle Version installiert",
                 noApkFound = "Kein APK-Release gefunden",
                 downloadingPrefix = "Lade herunter ",
                 installingPrefix = "Installiere ",
@@ -151,6 +154,7 @@ class MainActivity : Activity() {
                 versionPrefix = "Versión: ",
                 checkUpdateBtn = "Buscar actualización",
                 checkingGithub = "Comprobando GitHub...",
+                upToDate = "Última versión instalada",
                 noApkFound = "No se encontró APK",
                 downloadingPrefix = "Descargando ",
                 installingPrefix = "Instalando ",
@@ -177,6 +181,7 @@ class MainActivity : Activity() {
                 versionPrefix = "Wersja: ",
                 checkUpdateBtn = "Sprawdź aktualizację",
                 checkingGithub = "Sprawdzanie GitHub...",
+                upToDate = "Zainstalowano najnowszą wersję",
                 noApkFound = "Nie znaleziono pliku APK",
                 downloadingPrefix = "Pobieranie ",
                 installingPrefix = "Instalacja ",
@@ -203,12 +208,12 @@ class MainActivity : Activity() {
                 versionPrefix = "Version : ",
                 checkUpdateBtn = "Vérifier les mises à jour",
                 checkingGithub = "Vérification GitHub...",
+                upToDate = "Dernière version installée",
                 noApkFound = "Aucun APK trouvé",
                 downloadingPrefix = "Téléchargement ",
                 installingPrefix = "Installation ",
                 closeBtn = "Fermer"
             )
-			
             else -> Strings(
                 btnStart = "Start",
                 btnPause = "Pause",
@@ -230,6 +235,7 @@ class MainActivity : Activity() {
                 versionPrefix = "Version: ",
                 checkUpdateBtn = "Check for Update",
                 checkingGithub = "Checking GitHub...",
+                upToDate = "Latest version installed",
                 noApkFound = "No APK release found",
                 downloadingPrefix = "Downloading ",
                 installingPrefix = "Installing ",
@@ -947,6 +953,21 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun isNewerVersion(remoteTag: String, currentVersion: String): Boolean {
+        val remoteParts = remoteTag.trim().removePrefix("v").removePrefix("V")
+            .substringBefore("-").split(".").mapNotNull { it.toIntOrNull() }
+        val localParts = currentVersion.trim().removePrefix("v").removePrefix("V")
+            .substringBefore("-").split(".").mapNotNull { it.toIntOrNull() }
+        val maxLen = maxOf(remoteParts.size, localParts.size)
+        for (i in 0 until maxLen) {
+            val r = remoteParts.getOrElse(i) { 0 }
+            val l = localParts.getOrElse(i) { 0 }
+            if (r > l) return true
+            if (r < l) return false
+        }
+        return false
+    }
+
     private fun checkAndInstallUpdate(statusView: TextView, btn: Button) {
         btn.isEnabled = false
         statusView.text = str.checkingGithub
@@ -1000,7 +1021,16 @@ class MainActivity : Activity() {
                     return@execute
                 }
 
-                val tag = targetRelease.optString("tag_name", "").removePrefix("v")
+                val tag = targetRelease.optString("tag_name", "").removePrefix("v").removePrefix("V")
+                val currentVer = getCurrentVersionName()
+
+                if (!isNewerVersion(tag, currentVer)) {
+                    mainHandler.post {
+                        statusView.text = "${str.upToDate} ($currentVer)"
+                        btn.isEnabled = true
+                    }
+                    return@execute
+                }
 
                 mainHandler.post {
                     statusView.text = str.downloadingPrefix + tag + "..."
