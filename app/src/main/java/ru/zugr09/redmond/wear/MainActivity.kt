@@ -156,6 +156,59 @@ class MainActivity : Activity() {
                 installingPrefix = "Instalando ",
                 closeBtn = "Cerrar"
             )
+            "pl" -> Strings(
+                btnStart = "Start",
+                btnPause = "Pauza",
+                btnDock = "Baza",
+                statusOnline = "Online",
+                statusSleep = "Uśpienie",
+                statusOffline = "Brak sieci",
+                diagWaiting = "Oczekiwanie na połączenie",
+                diagSearching = "Szukanie w Wi-Fi...",
+                diagFound = "Znaleziono: ",
+                diagNotFound = "Nie znaleziono w Wi-Fi",
+                settingsTitle = "Ustawienia robota",
+                ipLabel = "Adres IP lub domena",
+                tokenLabel = "Klucz dostępu (hasło)",
+                tokenHint = "Wpisz hasło panelu",
+                saveBtn = "Zapisz i połącz",
+                scanBtn = "Szukaj robota w Wi-Fi",
+                scanningBtn = "Szukanie...",
+                versionPrefix = "Wersja: ",
+                checkUpdateBtn = "Sprawdź aktualizację",
+                checkingGithub = "Sprawdzanie GitHub...",
+                noApkFound = "Nie znaleziono pliku APK",
+                downloadingPrefix = "Pobieranie ",
+                installingPrefix = "Instalacja ",
+                closeBtn = "Zamknij"
+            )
+            "fr" -> Strings(
+                btnStart = "Démarrer",
+                btnPause = "Pause",
+                btnDock = "Base",
+                statusOnline = "En ligne",
+                statusSleep = "Veille",
+                statusOffline = "Hors ligne",
+                diagWaiting = "En attente de connexion",
+                diagSearching = "Recherche Wi-Fi...",
+                diagFound = "Trouvé : ",
+                diagNotFound = "Aucun robot sur le Wi-Fi",
+                settingsTitle = "Paramètres du robot",
+                ipLabel = "Adresse IP ou domaine",
+                tokenLabel = "Clé d'accès (mot de passe)",
+                tokenHint = "Entrez le mot de passe",
+                saveBtn = "Enregistrer et connecter",
+                scanBtn = "Chercher sur le Wi-Fi",
+                scanningBtn = "Recherche...",
+                versionPrefix = "Version : ",
+                checkUpdateBtn = "Vérifier les mises à jour",
+                checkingGithub = "Vérification GitHub...",
+                noApkFound = "Aucun APK trouvé",
+                downloadingPrefix = "Téléchargement ",
+                installingPrefix = "Installation ",
+                closeBtn = "Fermer"
+            )
+			
             else -> Strings(
                 btnStart = "Start",
                 btnPause = "Pause",
@@ -369,6 +422,7 @@ class MainActivity : Activity() {
             }
         }
     }
+
     private fun fetchRobotStatus() {
         if (savedHost.isEmpty()) return
         val baseUrl = buildBaseUrl(savedHost)
@@ -598,6 +652,7 @@ class MainActivity : Activity() {
             false
         }
     }
+
     private fun isZigmaVacuumHost(ip: String): Boolean {
         if (!isPortOpen(ip, DEFAULT_PORT, 240)) return false
         return try {
@@ -785,6 +840,7 @@ class MainActivity : Activity() {
             isSingleLine = true
         }
         container.addView(tokenInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
         val saveBtn = Button(this).apply {
             text = str.saveBtn
             setTextColor(Color.BLACK)
@@ -1005,6 +1061,7 @@ class MainActivity : Activity() {
             resources.displayMetrics
         ).toInt()
     }
+
     private class RobotWatchView(context: Context) : View(context) {
 
         var onStartClick: (() -> Unit)? = null
@@ -1156,6 +1213,7 @@ class MainActivity : Activity() {
                 LinkState.OFFLINE -> Color.parseColor("#FF5252")
             }
         }
+
         private fun buildShapes() {
             startDomePath.reset()
             startDomePath.moveTo(46f, 114f)
@@ -1219,69 +1277,69 @@ class MainActivity : Activity() {
             val outerArcRect = RectF(3.3f, 3.3f, 236.7f, 236.7f)
             canvas.drawArc(outerArcRect, 222f, 96f, false, arcTrackPaint)
 
-        val pct = if (battery in 0..100) battery else 100
-        val isLow = battery in 0..25
-        val isMed = battery in 26..50
+            val pct = if (battery in 0..100) battery else 100
+            val isLow = battery in 0..25
+            val isMed = battery in 26..50
 
-        val batMainColor = when {
-            isLow -> Color.parseColor("#FF1744")
-            isMed -> Color.parseColor("#FFD600")
-            else -> Color.parseColor("#00E676")
-        }
+            val batMainColor = when {
+                isLow -> Color.parseColor("#FF1744")
+                isMed -> Color.parseColor("#FFD600")
+                else -> Color.parseColor("#00E676")
+            }
 
-        val batGradientColors = when {
-            isLow -> intArrayOf(
-                Color.parseColor("#FF1744"),
-                Color.parseColor("#FF5252"),
-                Color.parseColor("#D50000"),
-                Color.parseColor("#FF1744")
+            val batGradientColors = when {
+                isLow -> intArrayOf(
+                    Color.parseColor("#FF1744"),
+                    Color.parseColor("#FF5252"),
+                    Color.parseColor("#D50000"),
+                    Color.parseColor("#FF1744")
+                )
+                isMed -> intArrayOf(
+                    Color.parseColor("#FFD600"),
+                    Color.parseColor("#FFEA00"),
+                    Color.parseColor("#FFC400"),
+                    Color.parseColor("#FFD600")
+                )
+                else -> intArrayOf(
+                    Color.parseColor("#00E676"),
+                    Color.parseColor("#1DE9B6"),
+                    Color.parseColor("#29B6F6"),
+                    Color.parseColor("#00E676")
+                )
+            }
+
+            batteryArcPaint.shader = SweepGradient(
+                120f,
+                120f,
+                batGradientColors,
+                floatArrayOf(0.55f, 0.72f, 0.88f, 1.0f)
             )
-            isMed -> intArrayOf(
-                Color.parseColor("#FFD600"),
-                Color.parseColor("#FFEA00"),
-                Color.parseColor("#FFC400"),
-                Color.parseColor("#FFD600")
-            )
-            else -> intArrayOf(
-                Color.parseColor("#00E676"),
-                Color.parseColor("#1DE9B6"),
-                Color.parseColor("#29B6F6"),
-                Color.parseColor("#00E676")
-            )
-        }
+            canvas.drawArc(outerArcRect, 222f, 96f * (pct / 100f), false, batteryArcPaint)
+            batteryArcPaint.shader = null
 
-        batteryArcPaint.shader = SweepGradient(
-            120f,
-            120f,
-            batGradientColors,
-            floatArrayOf(0.55f, 0.72f, 0.88f, 1.0f)
-        )
-        canvas.drawArc(outerArcRect, 222f, 96f * (pct / 100f), false, batteryArcPaint)
-        batteryArcPaint.shader = null
+            val batStr = if (battery in 0..100) "$battery %" else "-- %"
+            batteryTextPaint.textSize = 12.5f
+            val textWidth = batteryTextPaint.measureText(batStr)
+            val totalRowWidth = 10f + textWidth
+            val startX = 120f - totalRowWidth / 2f
 
-        val batStr = if (battery in 0..100) "$battery %" else "-- %"
-        batteryTextPaint.textSize = 12.5f
-        val textWidth = batteryTextPaint.measureText(batStr)
-        val totalRowWidth = 10f + textWidth
-        val startX = 120f - totalRowWidth / 2f
+            boltIconPath.reset()
+            boltIconPath.moveTo(startX + 4.5f, 20f)
+            boltIconPath.lineTo(startX + 0.5f, 25.5f)
+            boltIconPath.lineTo(startX + 3.8f, 25.5f)
+            boltIconPath.lineTo(startX + 2.5f, 30.5f)
+            boltIconPath.lineTo(startX + 7.2f, 24.5f)
+            boltIconPath.lineTo(startX + 3.8f, 24.5f)
+            boltIconPath.close()
+            iconFillPaint.color = batMainColor
+            canvas.drawPath(boltIconPath, iconFillPaint)
 
-        boltIconPath.reset()
-        boltIconPath.moveTo(startX + 4.5f, 20f)
-        boltIconPath.lineTo(startX + 0.5f, 25.5f)
-        boltIconPath.lineTo(startX + 3.8f, 25.5f)
-        boltIconPath.lineTo(startX + 2.5f, 30.5f)
-        boltIconPath.lineTo(startX + 7.2f, 24.5f)
-        boltIconPath.lineTo(startX + 3.8f, 24.5f)
-        boltIconPath.close()
-        iconFillPaint.color = batMainColor
-        canvas.drawPath(boltIconPath, iconFillPaint)
+            canvas.drawText(batStr, startX + 10f + textWidth / 2f, 29.5f, batteryTextPaint)
 
-        canvas.drawText(batStr, startX + 10f + textWidth / 2f, 29.5f, batteryTextPaint)
-
-        val lidarRect = RectF(100f, 38.5f, 140f, 46.5f)
-        canvas.drawRoundRect(lidarRect, 4f, 4f, lidarFillPaint)
-        lidarStrokePaint.color = if (isLow || isMed) batMainColor else accentColor
-        canvas.drawRoundRect(lidarRect, 4f, 4f, lidarStrokePaint)
+            val lidarRect = RectF(100f, 38.5f, 140f, 46.5f)
+            canvas.drawRoundRect(lidarRect, 4f, 4f, lidarFillPaint)
+            lidarStrokePaint.color = if (isLow || isMed) batMainColor else accentColor
+            canvas.drawRoundRect(lidarRect, 4f, 4f, lidarStrokePaint)
 
             sweeperPaint.color = accentColor
             canvas.drawLine(21f, 111f, 31f, 117.5f, sweeperPaint)
